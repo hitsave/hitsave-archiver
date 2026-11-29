@@ -11,7 +11,8 @@ RUN pip install --no-cache-dir psycopg[binary] pyyaml requests boto3
 FROM cgr.dev/chainguard/python:latest
 
 LABEL org.opencontainers.image.source="https://github.com/hitsave/hitsave-archiver"
-LABEL org.opencontainers.image.description="HitSave Ledger: preservation ledger, health, catalog corrections"
+LABEL org.opencontainers.image.description="HitSave Ledger: preservation ledger, health, catalog corrections (code in hitsave-archiver/ledger)"
+LABEL org.opencontainers.image.url="https://github.com/hitsave/hitsave-archiver/tree/main/ledger"
 LABEL org.opencontainers.image.licenses="Apache-2.0"
 
 WORKDIR /app

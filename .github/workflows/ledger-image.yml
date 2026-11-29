@@ -52,6 +52,11 @@ jobs:
             type=ref,event=branch
             type=sha,prefix=sha-
             type=raw,value=latest,enable={{is_default_branch}}
+          # Without these the repository's title and description win, and the image looks like the archiver.
+          labels: |
+            org.opencontainers.image.title=hitsave-ledger
+            org.opencontainers.image.description=HitSave Ledger: preservation ledger, health, catalog corrections (code in hitsave-archiver/ledger)
+            org.opencontainers.image.url=https://github.com/hitsave/hitsave-archiver/tree/main/ledger
 
       - name: Build (and push from main)
         uses: docker/build-push-action@v6
