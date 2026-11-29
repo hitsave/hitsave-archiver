@@ -46,4 +46,4 @@ ingest-worker image (`.github/workflows/unit-tests.yml`).
 oauth2-proxy stops waiting for a response after 30 seconds and shows a 502 page that says "There was a
 problem connecting to the upstream server". Keep slow work out of page requests. Load it in the
 background instead, the way `HiddenItems` in `review_queue.py` loads the list of hidden Omeka items
-when the app starts.
+when the app starts and reloads it every 5 minutes.
