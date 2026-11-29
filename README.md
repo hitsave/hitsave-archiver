@@ -21,7 +21,7 @@ checkout, mounted at runtime. See [docs/operator-config.md](docs/operator-config
 |---|---|---|
 | **Remote intake** | Every 30 minutes, picks up community dumps (Redump, No-Intro, …) from the Google Drive inbox and the Wasabi incoming bucket. It verifies their checksums, then ingests and catalogs them. | Windmill `remote_intake_sweep` → [hitsave-intake](https://github.com/hitsave/hitsave-intake) + `ingest-worker` |
 | **Press-material batches** | Ingests game folders from the on-site press-material tree, started by an operator | [docs/e2e-preservation-batch.md](docs/e2e-preservation-batch.md) |
-| **ledger** (`:8090`; production: `https://ledger.hitsave.org` behind Pocket ID) | Ledger browser, health page, and catalog correction, quarantine and publish/hide | `ledger/` |
+| **ledger** (`:8090`; production: `https://ledger.hitsave.org` behind Pocket ID) | Ledger browser, health page, and catalog correction, quarantine and publish/hide | [ledger/README.md](ledger/README.md) |
 | **Windmill** (`:8089`) | Schedules and job logs: intake sweep, nightly ledger backup, Wasabi fixity, pruning of local working copies | [windmill_ops/README.md](windmill_ops/README.md) |
 | **Ledger** | Postgres `game_ingest` table, one row per package; dumped nightly | `docker-compose.yml` `postgres` |
 
