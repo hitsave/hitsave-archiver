@@ -38,12 +38,15 @@ class HiddenItems:
         self._refreshing = False
 
     def _refresh(self) -> None:
-        fresh = self._fetch()
-        with self._lock:
-            self._refreshing = False
-            self._loaded_at = self._clock()  # a failed refresh waits a full ttl too, keeping the last good set
-            if fresh is not None:
-                self._ids = set(fresh)
+        fresh = None
+        try:
+            fresh = self._fetch()
+        finally:  # an exception must not leave _refreshing set, or no refresh would ever start again
+            with self._lock:
+                self._refreshing = False
+                self._loaded_at = self._clock()  # a failed refresh waits a full ttl too, keeping the last good set
+                if fresh is not None:
+                    self._ids = set(fresh)
 
     def warm(self) -> None:
         """Start the first load now (at app start), so no request has to wait for the Omeka listing."""
@@ -55,6 +58,33 @@ class HiddenItems:
             self._spawn(self._refresh)
         else:
             self._refresh()
+
+    def refresh_now(self) -> None:
+        """Reload in the calling thread, unless a load is already running."""
+        with self._lock:
+            if self._refreshing:
+                return
+            self._refreshing = True
+        self._refresh()
+
+    def run_refresher(
+        self,
+        interval: float,
+        *,
+        sleep: Callable[[float], None] = time.sleep,
+        should_stop: Callable[[], bool] = lambda: False,
+    ) -> None:
+        """Reload every `interval` seconds, forever (the app runs this in a daemon thread).
+
+        Keep `interval` below the ttl: then pages always find a fresh list and never start a reload
+        themselves. The ttl stays as the fallback if this loop ever stops.
+        """
+        while not should_stop():
+            sleep(interval)
+            try:
+                self.refresh_now()
+            except Exception:  # noqa: BLE001 - keep the loop alive; the last good list stays in use
+                pass
 
     @property
     def loading(self) -> bool:

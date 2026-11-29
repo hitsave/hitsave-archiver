@@ -141,6 +141,7 @@ def _omeka_link_bases(cfg: dict) -> tuple[str, str]:
 ADMIN, SITE = _omeka_link_bases(CONFIG)
 
 
+HIDDEN_REFRESH_S = 300
 HIDDEN = HiddenItems(
     fetch_private_item_ids,
     spawn=lambda fn: threading.Thread(target=fn, daemon=True).start(),
@@ -838,4 +839,7 @@ if __name__ == "__main__":
     server = ThreadingHTTPServer((HOST, PORT), Handler)
     server.daemon_threads = True
     HIDDEN.warm()  # the first Omeka listing can take ~40 s, longer than oauth2-proxy's 30 s upstream timeout
+    # Reload every 5 minutes, inside the 10-minute ttl, so new hidden records reach /review without a
+    # page load having to start the reload (and get the old list).
+    threading.Thread(target=HIDDEN.run_refresher, args=(HIDDEN_REFRESH_S,), daemon=True).start()
     server.serve_forever()

@@ -118,6 +118,49 @@ def test_hidden_items_warm_loads_in_the_background_and_requests_do_not_wait() ->
     assert hidden.ids() == {5} and len(calls) == 1
 
 
+def test_hidden_items_refresher_reloads_on_each_tick_and_survives_errors() -> None:
+    results = iter([{1}, RuntimeError("omeka down"), {2}])
+    calls = []
+
+    def fetch():
+        calls.append(1)
+        r = next(results)
+        if isinstance(r, Exception):
+            raise r
+        return r
+
+    hidden = HiddenItems(fetch)
+    sleeps = []
+    hidden.run_refresher(300, sleep=sleeps.append, should_stop=lambda: len(sleeps) >= 3)
+    assert sleeps == [300, 300, 300]  # sleeps first: warm() does the first load
+    assert len(calls) == 3
+    assert hidden.ids() == {2}  # the error in between didn't stop the loop
+
+
+def test_hidden_items_refresh_now_skips_while_a_load_runs() -> None:
+    started = []
+    calls = []
+    hidden = HiddenItems(lambda: calls.append(1) or {1}, spawn=started.append)
+    hidden.warm()
+    hidden.refresh_now()
+    assert calls == []  # the warm-up load is still pending, so no second fetch
+    started[0]()
+    hidden.refresh_now()
+    assert len(calls) == 2
+
+
+def test_hidden_items_failed_fetch_does_not_block_later_refreshes() -> None:
+    def boom():
+        raise RuntimeError("omeka down")
+
+    hidden = HiddenItems(boom)
+    try:
+        hidden.refresh_now()
+    except RuntimeError:
+        pass
+    assert not hidden.loading  # _refreshing was reset, so the next tick can try again
+
+
 def test_hidden_items_failed_warm_is_not_loading() -> None:
     hidden = HiddenItems(lambda: None)
     hidden.warm()
