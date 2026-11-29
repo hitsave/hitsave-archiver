@@ -55,6 +55,7 @@ from review_queue import (
     queue_counts,
     render_review_empty,
     render_review_page,
+    render_review_loading,
     render_review_unavailable,
 )
 from site_ui import render_page_shell, set_current_notice, set_current_user
@@ -150,6 +151,8 @@ def render_review(qs: dict[str, list[str]]) -> bytes | str:
     """The review queue page, or a redirect path when the shown record turned out to be public."""
     hidden = HIDDEN.ids()
     if hidden is None:
+        if HIDDEN.loading:
+            return render_review_loading(status_config=CONFIG)
         return render_review_unavailable(status_config=CONFIG)
     moby, after = parse_queue_args(qs)
     counts = queue_counts(connect, hidden)
@@ -834,4 +837,5 @@ class Handler(BaseHTTPRequestHandler):
 if __name__ == "__main__":
     server = ThreadingHTTPServer((HOST, PORT), Handler)
     server.daemon_threads = True
+    HIDDEN.warm()  # the first Omeka listing can take ~40 s, longer than oauth2-proxy's 30 s upstream timeout
     server.serve_forever()

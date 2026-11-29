@@ -16,6 +16,7 @@ from review_queue import (  # noqa: E402
     queue_counts,
     render_review_empty,
     render_review_page,
+    render_review_loading,
     render_review_unavailable,
 )
 
@@ -95,6 +96,32 @@ def test_hidden_items_caches_refreshes_and_keeps_last_good() -> None:
 
 def test_hidden_items_none_when_never_loaded() -> None:
     assert HiddenItems(lambda: None).ids() is None
+
+
+def test_hidden_items_warm_loads_in_the_background_and_requests_do_not_wait() -> None:
+    started = []
+    calls = []
+
+    def fetch():
+        calls.append(1)
+        return {5}
+
+    hidden = HiddenItems(fetch, spawn=started.append)
+    hidden.warm()
+    assert len(started) == 1 and calls == []  # handed to a thread, not run inline
+    assert hidden.loading
+    assert hidden.ids() is None and calls == []  # a request during the first load doesn't fetch again
+    hidden.warm()
+    assert len(started) == 1  # no second load while one runs
+    started[0]()
+    assert not hidden.loading
+    assert hidden.ids() == {5} and len(calls) == 1
+
+
+def test_hidden_items_failed_warm_is_not_loading() -> None:
+    hidden = HiddenItems(lambda: None)
+    hidden.warm()
+    assert not hidden.loading
 
 
 # --- queries ----------------------------------------------------------------------------------
@@ -228,6 +255,7 @@ def test_empty_and_unavailable_pages() -> None:
     assert "Nothing left to review" in render_review_empty(counts={"": 0}, moby="", status_config={}).decode()
     page = html.unescape(render_review_unavailable(status_config={}).decode())
     assert "Couldn't get the list of hidden items from Omeka" in page
+    assert "still loading the list of hidden items" in render_review_loading(status_config={}).decode()
 
 
 def test_review_page_warns_about_damaged_files_before_publishing() -> None:
