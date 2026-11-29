@@ -25,7 +25,9 @@ RUN apk add --no-cache \
 WORKDIR /app
 
 COPY ingest-worker/requirements.txt /app/requirements.txt
-RUN pip install --no-cache-dir -r /app/requirements.txt
+# --prefer-binary: a new release sometimes ships as source only for hours (lxml 6.2.1, 2026-11-29), and
+# building it needs headers this image lacks. Take the newest version with a wheel instead.
+RUN pip install --no-cache-dir --prefer-binary -r /app/requirements.txt
 # Shared Redump/No-Intro sidecar parsers (hitsave-intake pins the same package by commit).
 COPY packages/hitsave-dump-sidecars /tmp/hitsave-dump-sidecars
 RUN pip install --no-cache-dir /tmp/hitsave-dump-sidecars && rm -rf /tmp/hitsave-dump-sidecars
