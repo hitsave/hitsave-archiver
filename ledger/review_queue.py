@@ -45,6 +45,23 @@ class HiddenItems:
             if fresh is not None:
                 self._ids = set(fresh)
 
+    def warm(self) -> None:
+        """Start the first load now (at app start), so no request has to wait for the Omeka listing."""
+        with self._lock:
+            if self._ids is not None or self._refreshing:
+                return
+            self._refreshing = True
+        if self._spawn is not None:
+            self._spawn(self._refresh)
+        else:
+            self._refresh()
+
+    @property
+    def loading(self) -> bool:
+        """True while the first load is still running: nothing to show yet, but nothing has failed."""
+        with self._lock:
+            return self._ids is None and self._refreshing
+
     def ids(self) -> set[int] | None:
         with self._lock:
             stale = self._ids is None or self._clock() - self._loaded_at >= self._ttl
@@ -246,6 +263,15 @@ def render_review_empty(*, counts: dict[str, int], moby: str, status_config: dic
     inner = f"""{_INTRO}
 {_chips(counts, moby)}
 <div class="panel"><p>Nothing left to review in this view.</p></div>"""
+    return render_page_shell(title="Review hidden records", active="review", inner=inner, status_config=status_config)
+
+
+def render_review_loading(*, status_config: dict) -> bytes:
+    inner = (
+        _INTRO
+        + '<div class="notice" role="status">The ledger is still loading the list of hidden items from Omeka. '
+        "Reload this page in a minute.</div>"
+    )
     return render_page_shell(title="Review hidden records", active="review", inner=inner, status_config=status_config)
 
 
