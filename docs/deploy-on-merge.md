@@ -1,8 +1,8 @@
 # Deploy on merge
 
 When a pull request merges into `main`, saturn deploys it within about 5 minutes of its checks
-passing. You don't need to pull the checkout on saturn, rebuild images, push Windmill jobs or
-deploy the ledger by hand.
+passing. You don't need to pull the checkout on saturn, rebuild images or push Windmill jobs by
+hand. The ledger deploys separately, from Komodo on luigi: see [The ledger](#the-ledger).
 
 ## How saturn finds new commits
 
@@ -30,9 +30,22 @@ access to the repo can add one.
    `ingest-worker/`, `scripts/`, `packages/` or `docker-compose.yml` changed.
 4. It makes Windmill match `windmill_ops/wmill/` if any job file changed. It pushes changed
    scripts and schedules, and deletes scripts and schedules that git no longer has.
-5. It deploys the new ledger image on luigi if the ledger's inputs changed. These are the same
-   paths that make the `ledger-image` workflow build a new image. The deploy waited for that
-   build in step 2 of the poller, because the build is one of the commit's checks.
+
+## The ledger
+
+The ledger runs on luigi as the Komodo stack `ledger`, so saturn doesn't deploy it.
+
+1. A merge that touches `ledger/`, `scripts/*.py`, `config/` or `.dockerignore` makes the
+   `ledger-image` workflow push a new `ghcr.io/hitsave/ledger:main`.
+2. Komodo's "Deploy on git change" procedure runs every 5 minutes. Its second stage,
+   `GlobalAutoUpdate`, checks the registry for stacks with auto-update on. The ledger stack is
+   the only one. When `:main` has a new digest, Komodo pulls it and redeploys the `ledger`
+   service.
+
+So a ledger change is live within about 5 minutes of its image build finishing. To check, see
+the stack's updates in Komodo, or compare `docker inspect ledger-ledger-1` on luigi
+(`org.opencontainers.image.revision`) with the merge commit. The stack's README in
+`hitsave/docker-inventory` (`luigi/ledger/README.md`) covers the Komodo side.
 
 The deploy compares the new commit with the last commit it deployed, so if several merges
 land together, one deploy covers all of them.
@@ -99,7 +112,7 @@ It builds the image `hitsave/deploy:local` from `deploy/` and starts the contain
 `hitsave-deploy`, which restarts on its own after a reboot. The container:
 
 - runs as `jonas` (user 1000) with the `docker` group, and uses the host's Docker socket to
-  build images and run the Windmill CLI and the ledger deploy;
+  build images and run the Windmill CLI;
 - mounts the live checkout and `hitsave-archiver-config` at their host paths, so every path
   means the same inside and outside the container;
 - reads the checks from GitHub's public API without a token.
