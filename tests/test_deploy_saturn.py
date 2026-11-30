@@ -37,23 +37,17 @@ def test_job_files_trigger_a_windmill_update() -> None:
     assert plan("windmill_ops/wmill/f/hitsave/ledger_backup.schedule.yaml") == ["windmill"]
 
 
-def test_ledger_inputs_trigger_a_ledger_deploy() -> None:
-    # The same paths that make the ledger-image workflow build a new image.
-    assert plan("ledger/app.py") == ["ledger"]
-    assert plan("config/ledger.yaml.example") == ["ledger"]
-    assert plan(".dockerignore") == ["ledger"]
-    assert plan("scripts/omeka_catalog_common.py") == ["images", "ledger"]
-
-
-def test_scripts_in_subfolders_do_not_touch_the_ledger() -> None:
-    assert plan("scripts/remote-intake/sweep.py") == ["images"]
+def test_ledger_changes_need_no_step_on_saturn() -> None:
+    # Komodo on luigi deploys the ledger image; saturn only rebuilds its own images.
+    assert plan("ledger/app.py") == []
+    assert plan("config/ledger.yaml.example", ".dockerignore", ".github/workflows/ledger-image.yml") == []
+    assert plan("scripts/omeka_catalog_common.py") == ["images"]
 
 
 def test_all_steps_when_everything_changes() -> None:
     assert plan("scripts/ingest-folder.py", "windmill_ops/wmill/f/hitsave/ledger_backup.sh") == [
         "images",
         "windmill",
-        "ledger",
     ]
 
 

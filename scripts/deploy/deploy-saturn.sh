@@ -10,7 +10,9 @@
 #      checkout has uncommitted changes to tracked files.
 #   3. Rebuilds the ingest-worker and omeka-catalog images when their inputs changed.
 #   4. Makes Windmill match windmill_ops/wmill when a job file changed.
-#   5. Deploys the new ledger image on luigi when the ledger's inputs changed.
+#
+# The ledger is not deployed from here: Komodo on luigi redeploys the ledger stack when the
+# ledger-image workflow pushes a new ghcr.io/hitsave/ledger:main (docs/deploy-on-merge.md).
 #
 # It compares <commit> with the last commit it deployed (.generated/deploy/deployed-commit),
 # so a failed deploy is caught up by the next one. On failure it writes the commit to
@@ -19,9 +21,9 @@
 # It prints a short summary. The full output goes to .generated/deploy/<time>-<commit>.log.
 set -euo pipefail
 
-# Prints "images", "windmill" and/or "ledger", one per line, for the changed paths on stdin.
+# Prints "images" and/or "windmill", one per line, for the changed paths on stdin.
 deploy_plan() {
-  local images=0 windmill=0 ledger=0 path
+  local images=0 windmill=0 path
   while IFS= read -r path; do
     case "$path" in
       ingest-worker/* | scripts/* | packages/* | docker-compose.yml) images=1 ;;
@@ -29,16 +31,9 @@ deploy_plan() {
     case "$path" in
       windmill_ops/wmill/*) windmill=1 ;;
     esac
-    # The paths that make the ledger-image workflow build a new image.
-    case "$path" in
-      ledger/* | config/* | .dockerignore | .github/workflows/ledger-image.yml) ledger=1 ;;
-      scripts/*/*) ;;
-      scripts/*.py) ledger=1 ;;
-    esac
   done
   if ((images)); then echo images; fi
   if ((windmill)); then echo windmill; fi
-  if ((ledger)); then echo ledger; fi
   return 0
 }
 
@@ -46,7 +41,6 @@ main() {
   local commit="${1:?usage: deploy-saturn.sh <commit>}"
   local dir="${HITSAVE_ARCHIVER_DIR:?set HITSAVE_ARCHIVER_DIR to the live hitsave-archiver checkout}"
   local private="${HITSAVE_PRIVATE_CONFIG:-$dir/../hitsave-archiver-config}"
-  local ledger_deploy="${HITSAVE_LEDGER_DEPLOY:-$dir/../bin/deploy-ledger-luigi.sh}"
   local lock="$dir/.generated/windmill/remote-intake.lock"
   local wait_s="${HITSAVE_DEPLOY_LOCK_WAIT_SECONDS:-7200}"
   local state="$dir/.generated/deploy"
@@ -112,14 +106,6 @@ main() {
     say "Windmill jobs match windmill_ops/wmill"
   else
     say "Windmill: no job files changed"
-  fi
-
-  if grep -qx ledger <<<"$plan"; then
-    say "Deploying the ledger on luigi"
-    "$ledger_deploy" || fail "ledger deploy failed"
-    say "Ledger deployed: $(grep '^after:' "$log" | tail -1)"
-  else
-    say "Ledger: no inputs changed"
   fi
 
   echo "$commit" >"$state/deployed-commit"

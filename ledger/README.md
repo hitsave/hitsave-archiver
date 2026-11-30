@@ -30,8 +30,8 @@ credentials and the Omeka keys are in the private `hitsave-archiver-config` repo
 
 1. The `ledger-image` workflow (`.github/workflows/ledger-image.yml`) builds `ledger/Dockerfile` and
    pushes `ghcr.io/hitsave/ledger:main` on every merge that touches the paths above.
-2. The `hitsave-deploy` container then deploys the new image on luigi. See
-   [docs/deploy-on-merge.md](../docs/deploy-on-merge.md).
+2. Komodo on luigi sees the new digest within 5 minutes and redeploys the `ledger` service. See
+   [The ledger](../docs/deploy-on-merge.md#the-ledger) in docs/deploy-on-merge.md.
 
 The compose stack for production is in the private `hitsave/docker-inventory` repository, under
 `luigi/ledger/`.
