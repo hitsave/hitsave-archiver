@@ -55,8 +55,8 @@ shared drive; on Wasabi they're folders in the `hitsave-incoming` bucket.
 | `no-intro` | Cartridge dumps made for No-Intro, including Nintendo Switch carts | The No-Intro sidecar, `dumpinfo.txt`, or for a Switch cart the `Submission.xml` from the dumping tool | The game name in `dumpinfo.txt`; for a Switch cart, the folder name |
 | `others` | Anything without a sidecar | Nothing extra | The folder name |
 
-The archive doesn't check files in `others` against anything, because there's no sidecar to check
-them against. It still scans them for viruses, records a checksum for every file, and rechecks the
+The archive can't verify files in `others`, because there's no sidecar to check them against. It
+still scans them for viruses, records a checksum for every file, and rechecks the
 Wasabi copy regularly.
 
 Name each folder after what's in it, especially in `others`, where the folder name becomes the
@@ -148,8 +148,9 @@ A few things that trip people up:
 The **Health** page shows the same packages from the other side: counts by status, and an
 **Attention queue** of every package that needs someone, such as failed packages, complete packages
 without a catalog record, and packages held for review. Quarantined packages aren't in it, because
-someone already decided about them; click the `quarantine` chip to see them. Below it, **Intake failures** lists packages the archive
-rejected before they reached the ledger. If both lists are empty, nothing needs you.
+someone already decided about them; click the `quarantine` chip to see them. Below it, **Intake
+failures** lists packages the archive rejected before they reached the ledger. If both lists are
+empty, nothing needs you.
 
 ![The top of the Health page: counts by status and the flags that need attention](images/archivist-guide/health-summary.png)
 
@@ -211,8 +212,8 @@ To fix a title or other details:
 2. Change only what's wrong. Fields you leave as they are stay unchanged.
    - **Title**
    - **MobyGames URL**: the address of the right game on [MobyGames](https://www.mobygames.com).
-     It replaces the MobyGames link the record has now. The developers and publishers then change to the ones MobyGames lists for that game, unless
-     you change them here too. The ledger's MobyGames match, with its title and release date,
+     It replaces the MobyGames link the record has now. The developers and publishers then change
+     to the ones MobyGames lists for that game, unless you change them here too. The ledger's MobyGames match, with its title and release date,
      changes to the new game as well.
    - **Description**
    - **Developers** and **Publishers**, separated by commas. To remove them all, empty the box.
@@ -252,8 +253,9 @@ has them now. **Omeka admin** opens the record there if you want to look at the 
 - **Skip** leaves it hidden and moves on; skipped records come round again.
 - **Correct…** opens the correction form; when the correction is done, **Back to the review
   queue** brings you back to the same record, now with the corrected details.
-- **Quarantine…** takes it out of the archive (see [Quarantine a catalog record](#quarantine-a-catalog-record)); afterwards
-  **Back to the review queue** continues with the next record.
+- **Quarantine…** takes it out of the archive (see
+  [Quarantine a catalog record](#quarantine-a-catalog-record)); afterwards **Back to the review
+  queue** continues with the next record.
 
 The list of hidden records is refreshed every few minutes, so records published or hidden in the
 Omeka admin show up (or drop out) shortly after.
@@ -286,6 +288,7 @@ The archive never replaces a RightsStatements.org value that is already on a rec
 change stays. Don't use this statement for material the rights holder didn't give us permission
 for: a press kit sent to journalists isn't permission for educational use.
 
+## Publish or hide a catalog record
 
 New catalog records are private. The item page shows whether a record is **Public** or **Private**
 right now. When you've checked a record, click **Publish** on its item page and confirm; the record
