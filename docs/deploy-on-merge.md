@@ -31,6 +31,9 @@ access to the repo can add one.
 4. It makes Windmill match `windmill_ops/wmill/` if any job file changed. It pushes changed
    scripts and schedules, and deletes scripts and schedules that git no longer has.
 
+The deploy compares the new commit with the last commit it deployed, so if several merges
+land together, one deploy covers all of them.
+
 ## The ledger
 
 The ledger runs on luigi as the Komodo stack `ledger`, so saturn doesn't deploy it.
@@ -46,9 +49,6 @@ So a ledger change is live within about 5 minutes of its image build finishing. 
 the stack's updates in Komodo, or compare `docker inspect ledger-ledger-1` on luigi
 (`org.opencontainers.image.revision`) with the merge commit. The stack's README in
 `hitsave/docker-inventory` (`luigi/ledger/README.md`) covers the Komodo side.
-
-The deploy compares the new commit with the last commit it deployed, so if several merges
-land together, one deploy covers all of them.
 
 ## Check that a deploy worked
 
@@ -92,11 +92,11 @@ Common causes:
 
 - Images from other repos: the intake image (`hitsave-intake`) and the DVD menu tool
   (`hitsave-dvd-menu-preview`).
-- The Windmill containers themselves. After a change to `windmill_ops/docker/`, recreate the
-  worker by hand: `docker compose up -d --no-deps windmill_worker` in `windmill_ops/docker`.
+- The Windmill containers. After a change to `windmill_ops/docker/`, recreate the worker by
+  hand: run `docker compose up -d --no-deps windmill_worker` in `windmill_ops/docker`.
 - Private config in `hitsave-archiver-config`, including the live `ledger.yaml` on luigi.
 - Omeka, the theme and the viewer module.
-- The deploy container itself. After a change under `deploy/`, run
+- The deploy container. After a change under `deploy/`, run
   `scripts/deploy/start-deploy-container.sh` again. A change to `scripts/deploy/deploy-poll.sh`
   or `deploy-saturn.sh` needs nothing: the container reads both from the checkout.
 

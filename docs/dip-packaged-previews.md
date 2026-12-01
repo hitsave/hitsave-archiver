@@ -1,9 +1,11 @@
 # Packaged DIP previews (metadata/hitsave)
 
-BagIt builds from `build-bagit-package.py` embed browse collages and grid JPEG thumbnails under `metadata/hitsave/` on Wasabi (unpacked bag), plus `preview-manifest.json`. OmekaDipViewer serves these for item browse and the Embla carousel (`fN.thumb` ARK/file URLs); lightbox and downloads use full-size `data/` members.
+`build-bagit-package.py` puts the browse images for Omeka inside each bag, so Omeka doesn't have to make them on the fly. In the unpacked bag on Wasabi, `metadata/hitsave/` holds browse collages, grid JPEG thumbnails and `preview-manifest.json`. OmekaDipViewer serves these for item browse and the Embla carousel (`fN.thumb` ARK/file URLs). The lightbox and downloads use the full-size members under `data/`.
 
-Config: `config/preservation/dip-previews.yaml` (keep aligned with Omeka `DipConfig` defaults). `max_image_pixels` raises Pillow’s decompression-bomb limit for large press art during thumbnail generation.
+The settings are in `config/preservation/dip-previews.yaml`; keep them aligned with the Omeka `DipConfig` defaults. `max_image_pixels` raises Pillow's decompression-bomb limit, so large press art still gets thumbnails.
 
-Packages without `preview-manifest.json` fall back to on-the-fly preview generation in Omeka.
+For a package without `preview-manifest.json`, Omeka falls back to making previews on the fly.
 
-**Backfill:** re-run bag build + Wasabi upload for existing press packages to add previews.
+## Add previews to older packages
+
+Re-run the bag build and Wasabi upload for an existing press package to add its previews.

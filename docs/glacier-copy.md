@@ -41,8 +41,8 @@ PREMIS event, extracted DVD videos or a rebuilt bag. For a due package, the job:
 If the bag changes while the job copies it, the job records nothing and copies the package
 again the next night.
 
-The job copies 8 parts at once (`--workers`). A file larger than 64 MB is read in 64 MB ranges
-and uploaded as parts, 8 at a time, and smaller files are copied 8 at a time. The job still
+The job copies 8 parts at once (`--workers`). It reads a file larger than 64 MB in 64 MB ranges
+and uploads them as parts, 8 at a time, and it copies smaller files 8 at a time. The job still
 computes each file's SHA-256 in order, so the check against the manifest stays the same. On
 2026-11-14, one stream from Wasabi read about 19 MB/s and 8 streams about 56 MB/s.
 Memory use is about workers × 64 MB, so 512 MB at the default.
@@ -92,8 +92,7 @@ Admins repair a package from its ledger page; see
 [Restore from the ledger](restore-from-glacier.md#restore-from-the-ledger).
 [restore-from-glacier.md](restore-from-glacier.md) also has the command-line steps: repair one
 package on Wasabi, get back a version from before a change, and restore everything if Wasabi is
-lost. A Bulk
-restore takes up to 48 hours and a Standard restore up to 12 hours.
+lost. A Bulk restore takes up to 48 hours and a Standard restore up to 12 hours.
 
 ## What it costs
 
@@ -116,5 +115,5 @@ it once in us-east-2, creates an access key for that user in the AWS console, an
 `config/secrets/aws-glacier-copy.yaml.example`). The region and bucket name are in
 `config/preservation/aws-copy.yaml`.
 
-Apply `schema/013_package_copy.sql` to the ledger before the ledger update that shows the
-second copy goes live.
+Apply `schema/013_package_copy.sql` to the ledger database before you deploy the ledger version
+that shows the second copy.

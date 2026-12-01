@@ -1,18 +1,21 @@
 # Dump preservation (BagIt unpacked on Wasabi)
 
-Ingest kind **`dump`** covers preserved file dumps: Redump disc images (`.bin`/`.cue`/`.iso`), ROM sets, PC install trees, coverdiscs, and anything else that is not community **press material** (unpacked bags under `press-material/`).
+This page explains where dumps go on Wasabi and how ingest classifies them. Ingest kind `dump`
+covers preserved file dumps: Redump disc images (`.bin`/`.cue`/`.iso`), ROM sets, PC install
+trees, coverdiscs, and anything else that isn't community press material (unpacked bags under
+`press-material/`).
 
-Configuration SSOT: [`config/preservation/ingest-kinds.yaml`](../config/preservation/ingest-kinds.yaml).
+The settings live in [`config/preservation/ingest-kinds.yaml`](../config/preservation/ingest-kinds.yaml).
 
 ## Ingest kind
 
-Set on every dump game YAML or submission handoff:
+Set this on every dump game YAML or submission handoff:
 
 ```yaml
 ingest_kind: dump
 ```
 
-Legacy aliases (`game_dump`, `disc_dump`, `redump`) normalize to **`dump`**.
+The legacy aliases `game_dump`, `disc_dump` and `redump` normalize to `dump`.
 
 | Kind | Wasabi layout | Moby | Redump |
 |------|---------------|------|--------|
@@ -22,15 +25,16 @@ Legacy aliases (`game_dump`, `disc_dump`, `redump`) normalize to **`dump`**.
 
 ## Wasabi prefix layout
 
-Root bucket prefix: **`dumps/`** (config `wasabi_root: dumps`).
+All dumps go under the bucket prefix `dumps/` (config `wasabi_root: dumps`).
 
 ### Redump-class dumps
 
-Detected automatically when the SIP contains a Redump **`!submissionInfo.txt`** / **`submissionInfo.txt`** that parses with:
+Ingest classifies a SIP as Redump when it contains a Redump `!submissionInfo.txt` or
+`submissionInfo.txt` that parses with:
 
-- **Common Disc Info** (tab-indented fields)
-- **Size & Checksum** with **SHA-1**
-- **`System`** and **`Category`** fields (same labels as [redump.info](https://redump.info))
+- Common Disc Info (tab-indented fields)
+- Size & Checksum with SHA-1
+- `System` and `Category` fields (same labels as [redump.info](https://redump.info))
 
 Storage path (system first, then category):
 
@@ -48,22 +52,32 @@ dumps/Redump/{System}/{Category}/{sort_letter}/{package_id}/
 
 Examples:
 
-- `dumps/Redump/DVD-Video/Coverdiscs/F/{package_id}/` — coverdisc such as [disc 91919](https://redump.info/disc/91919)
-- `dumps/Redump/PlayStation/Games/T/{package_id}/` — e.g. [disc 134898](https://redump.info/disc/134898)
+- `dumps/Redump/DVD-Video/Coverdiscs/F/{package_id}/`: a coverdisc such as [disc 91919](https://redump.info/disc/91919)
+- `dumps/Redump/PlayStation/Games/T/{package_id}/`: e.g. [disc 134898](https://redump.info/disc/134898)
 
-Path segments use Redump **System** and **Category** strings with `/` and `\` replaced by `-`. **`package_id`** is the same `{title_slug}-{uuid_v7}` identity as press ingest.
+The path segments use the Redump System and Category strings, with `/` and `\` replaced by `-`.
+`package_id` is the same `{title_slug}-{uuid_v7}` identity as in press ingest.
 
 Staff URI (Omeka / ledger): `s3://hitsave-dumps/dumps/Redump/PlayStation/Games/{sort_letter}/{package_id}/`
 
-Redump bags sit under `dumps/Redump/`, like No-Intro under `dumps/No-Intro/`. The 196 bags ingested before 2026-11-02 were moved there on that date, together with their ledger rows, bag tag files and catalog links.
+Redump bags sit under `dumps/Redump/`, as No-Intro bags sit under `dumps/No-Intro/`. The 196 bags
+ingested before 2026-11-02 were moved there on that date, together with their ledger rows, bag tag
+files and catalog links.
 
 ### No-Intro-class dumps
 
-Detected when the SIP contains a **dumping.guide** / No-Intro text sidecar (see [Gathering and Submitting Dump Info](https://dumping.guide/submission/general)) that parses with **`Game name`**, **`--ROM(s)/file(s)--`**, and per-ROM **Size / CRC32 / MD5 / SHA-1** (SHA-256 when present). Sidecar filenames (configurable): `dumpinfo.txt`, `!dumpinfo.txt`, `no-intro.txt`, …
+Ingest classifies a SIP as No-Intro when it contains a dumping.guide / No-Intro text sidecar (see
+[Gathering and Submitting Dump Info](https://dumping.guide/submission/general)) that parses with
+`Game name`, `--ROM(s)/file(s)--`, and per-ROM Size / CRC32 / MD5 / SHA-1 (SHA-256 when present).
+The sidecar filenames are configurable: `dumpinfo.txt`, `!dumpinfo.txt`, `no-intro.txt`, …
 
-Required **`System:`** — use the **DAT-o-MATIC** dat label exactly (browse systems at [datomatic.no-intro.org](https://datomatic.no-intro.org/); each record page shows the heading, e.g. [Nintendo - Nintendo 3DS](https://datomatic.no-intro.org/index.php?page=show_record&s=64&n=0342)). dumping.guide **`Platform:`** is accepted as a fallback alias.
+The sidecar must have a `System:` line with the DAT-o-MATIC dat label, exactly. Browse the systems
+at [datomatic.no-intro.org](https://datomatic.no-intro.org/); each record page shows the label as
+its heading, e.g. [Nintendo - Nintendo 3DS](https://datomatic.no-intro.org/index.php?page=show_record&s=64&n=0342).
+Ingest also accepts the dumping.guide `Platform:` line as a fallback alias.
 
-Optional: **`No-Intro record:`** (DAT-o-MATIC index number), dumper/tool/date lines from the [common template](https://dumping.guide/submission/general).
+Optional lines: `No-Intro record:` (DAT-o-MATIC index number), and the dumper/tool/date lines from
+the [common template](https://dumping.guide/submission/general).
 
 ```text
 dumps/No-Intro/{System}/{sort_letter}/{package_id}/
@@ -73,19 +87,23 @@ Example: `dumps/No-Intro/Nintendo - Nintendo 64/F/{package_id}/`
 
 Ledger: `dump_class = no-intro`, `dump_system` = DAT-o-MATIC system label, `dump_category = ROM`.
 
-**Nintendo Switch cart dumps** are No-Intro submissions too (`Submission.xml` under a version folder) and are stored with them:
+Nintendo Switch cart dumps are No-Intro submissions too (`Submission.xml` under a version folder),
+and are stored with them:
 
 ```text
 dumps/No-Intro/Nintendo - Nintendo Switch/{sort_letter}/{package_id}/
 ```
 
-Ledger: `dump_class = switch` (Switch-specific catalog: folder title, version, title ID), `dump_system = Nintendo Switch`. The path pattern is `ingest-kinds.yaml` → `dump_layout.switch.path_pattern`.
+Ledger: `dump_class = switch` (Switch-specific catalog: folder title, version, title ID),
+`dump_system = Nintendo Switch`. The path pattern is `ingest-kinds.yaml` →
+`dump_layout.switch.path_pattern`.
 
-Intake verifies each ROM file against the sidecar hashes before `ready/` (same pipeline as Redump).
+Intake verifies each ROM file against the sidecar hashes before `ready/`, in the same pipeline as
+Redump.
 
 ### Other dumps
 
-SIPs without a valid Redump or No-Intro sidecar are stored until dedicated automation exists:
+SIPs without a valid Redump or No-Intro sidecar are stored here until dedicated automation exists:
 
 ```text
 dumps/Others/{sort_letter}/{package_id}/
@@ -93,36 +111,56 @@ dumps/Others/{sort_letter}/{package_id}/
 
 Ledger: `dump_class = other`, `dump_system` / `dump_category` null.
 
-## Classification and upload (implementation)
+## How ingest classifies and uploads a dump
 
-1. **`ingest-folder.py`** — after ClamAV, **`dump_classify.classify_dump_sip()`** on the SIP folder; ledger columns `dump_class`, `dump_system`, `dump_category`, `package_storage_prefix`, `storage_layout = bagit_unpacked`.
-2. **`build-bagit-package.py`** — writes `wasabi_key` / staff URI into `metadata/submission.json` from the same classification.
-3. **`upload-bag-wasabi.py`** — syncs the unpacked bag tree (all ingest kinds; bucket/prefix from ledger + `ingest-kinds.yaml`).
+1. `ingest-folder.py` runs `dump_classify.classify_dump_sip()` on the SIP folder after ClamAV, and
+   sets the ledger columns `dump_class`, `dump_system`, `dump_category`, `package_storage_prefix`
+   and `storage_layout = bagit_unpacked`.
+2. `build-bagit-package.py` writes `wasabi_key` and the staff URI into `metadata/submission.json`
+   from the same classification.
+3. `upload-bag-wasabi.py` syncs the unpacked bag tree. It does this for all ingest kinds, taking
+   the bucket and prefix from the ledger and `ingest-kinds.yaml`.
 
 ## Catalog enrichment
 
-- **Redump:** SHA-1 from sidecar → redump.info → titles, contents, `dcterms:relation`; sidecar **System** / **Category** → `dcterms:format` / `dcterms:type`.
-- **Moby:** optional synopsis and release date via **`game_catalog`** profile when `moby_game_id` or search resolves.
+- Redump: the sidecar's SHA-1 goes to redump.info, which returns titles, contents and
+  `dcterms:relation`. The sidecar's System and Category become `dcterms:format` and
+  `dcterms:type`.
+- Moby: the `game_catalog` profile adds an optional synopsis and release date when
+  `moby_game_id` or a search resolves.
 
-See [`hitsave-intake/docs/redump-submissioninfo.md`](../../hitsave-intake/docs/redump-submissioninfo.md) for sidecar → Omeka field mapping.
+For the sidecar → Omeka field mapping, see
+[`hitsave-intake/docs/redump-submissioninfo.md`](https://github.com/hitsave/hitsave-intake/blob/main/docs/redump-submissioninfo.md).
 
 ## Ledger schema
 
-Migration **`schema/008_dump_storage.sql`**: `storage_layout`, `package_storage_prefix`, `dump_class`, `dump_system`, `dump_category`.
+Migration `schema/008_dump_storage.sql` adds `storage_layout`, `package_storage_prefix`,
+`dump_class`, `dump_system` and `dump_category`.
 
-Migration **`schema/009_backfill_ingest_kind_dump.sql`**: `game_dump` / `disc_dump` → **`dump`**.
+Migration `schema/009_backfill_ingest_kind_dump.sql` changes `game_dump` / `disc_dump` to `dump`.
 
-## Omeka (catalog-only)
+## Omeka (catalog only)
 
-- **`apply_dump_catalog_omeka.py`** — one CLI for metadata-only dump catalog items (unpacked BagIt on Wasabi, not Omeka file storage):
-  - Ledger: `apply_dump_catalog_omeka.py <game.yaml> [handoff.yaml] [--item-id ID]` — Redump RDF from SIP + SHA-1 lookup, Moby from ledger, staff **`bibo:uri`** = ledger `aip_wasabi_prefix`.
-  - Handoff YAML only: `apply_dump_catalog_omeka.py --manifest <handoff.yaml> [--item-id ID]` (via **`apply_handoff_dump_catalog()`**).
-- **`register-dip-omeka-api.py`** delegates to **`apply_dump_catalog()`** when **`ingest_kind: dump`**.
-- Redump and No-Intro sidecar parsers: the shared package **[`packages/hitsave-dump-sidecars`](../packages/hitsave-dump-sidecars/README.md)**, installed in the ingest-worker image and pinned by commit in hitsave-intake.
+Dump items in Omeka hold metadata only; the files stay in the unpacked bag on Wasabi, not in
+Omeka's file storage.
+
+- `apply_dump_catalog_omeka.py` is the one CLI for these items:
+  - From the ledger: `apply_dump_catalog_omeka.py <game.yaml> [handoff.yaml] [--item-id ID]`.
+    It builds Redump RDF from the SIP and a SHA-1 lookup, adds Moby data from the ledger, and sets
+    the staff `bibo:uri` to the ledger's `aip_wasabi_prefix`.
+  - From the handoff YAML only: `apply_dump_catalog_omeka.py --manifest <handoff.yaml> [--item-id ID]`
+    (through `apply_handoff_dump_catalog()`).
+- `register-dip-omeka-api.py` hands off to `apply_dump_catalog()` when `ingest_kind: dump`.
+- The Redump and No-Intro sidecar parsers live in the shared package
+  [`packages/hitsave-dump-sidecars`](../packages/hitsave-dump-sidecars/README.md), installed in
+  the ingest-worker image and pinned by commit in hitsave-intake.
 
 ## Remote intake (Drive and Wasabi)
 
-[**hitsave-intake**](https://github.com/hitsave/hitsave-intake) downloads from the Drive inbox or Wasabi incoming, verifies sidecar checksums (Redump, No-Intro), and stages **`ready/{game_key}/`** with `game.ingest.yaml` + `hitsave-submission.yaml`. Archiver **`ingest-folder.py`** performs BagIt and Wasabi upload (see [`intake-handoff.md`](./intake-handoff.md)).
+[hitsave-intake](https://github.com/hitsave/hitsave-intake) downloads from the Drive inbox or
+Wasabi incoming, verifies sidecar checksums (Redump, No-Intro), and stages `ready/{game_key}/`
+with `game.ingest.yaml` + `hitsave-submission.yaml`. The archiver's `ingest-folder.py` then builds
+the bag and uploads it to Wasabi (see [`intake-handoff.md`](./intake-handoff.md)).
 
 ## Related docs
 
