@@ -50,19 +50,23 @@ problem.
    within 7 days, because the restored files stop being readable after that, and the request ends
    as **Expired**.
 5. After approval, the job takes the package's write lock, so no other job changes the bag until
-   step 6 ends (see [the packaging standard](preservation-packaging-standard.md)). It then writes each file to Wasabi. A file completes only when its bytes match
-   the copy's SHA-256, so a bad read never replaces a Wasabi file. If someone fixed a file in the
-   meantime, the job skips it.
-6. The job runs the Wasabi fixity check for the package. When it passes, the job adds a PREMIS
-   `recovery` event to the bag, closes the linked report, and the request ends as **Done**. The
+   step 6 ends (see [the packaging standard](preservation-packaging-standard.md)). It then writes
+   each file to Wasabi. A file completes only when its bytes match the copy's SHA-256, so a bad
+   read never replaces a Wasabi file. If someone fixed a file in the meantime, the job skips it.
+6. The job runs the Wasabi fixity check for the package. When the check passes, the job adds a
+   PREMIS `recovery` event to the bag and closes the linked report, and the request ends as
+   **Done**. The
    new event changes the bag, so the next nightly `glacier_copy` run copies the package again.
 
 The **Restores** page in the ledger lists open reports and requests. Each action is logged in the
 ledger container's log as `action=restore-...`.
 
-Setting it up: apply `schema/014_restore.sql` to the ledger database before deploying the ledger
-version that shows the panel, add the admins to `restore.admins`, and turn on the
-`glacier_restore_worker` schedule.
+### Set up restores in the ledger
+
+1. Apply `schema/014_restore.sql` to the ledger database before you deploy the ledger version
+   that shows the panel.
+2. Add the admins to `restore.admins`.
+3. Turn on the `glacier_restore_worker` schedule.
 
 ## What the copy holds
 
@@ -102,18 +106,23 @@ Use any machine with Docker, a `hitsave-archiver` checkout and the private
 `hitsave-archiver-config` checkout beside it. Run every command in the `hitsave-archiver` checkout:
 
 ```bash
-cd hitsave-archiver
-source ../hitsave-archiver-config/host.env
+cd hitsave-archiver && source ../hitsave-archiver-config/host.env
 R="docker compose run --rm -T --no-deps -v $PWD/scripts:/app/scripts:ro --entrypoint python ingest-worker"
 ```
 
 `/output` in the container is the `$HOST_OUTPUT` folder from `host.env`. Restore into a new folder under
 `/output/restore/`. The restore script never overwrites a file and never writes to Wasabi.
 
-The script needs the package's game key, which is on its ledger page. If the ledger is down, use
-`--prefix` with the copy's key prefix instead of `--game-key`, for example
-`--prefix hitsave-dumps/dumps/Redump/DVD-Video/Coverdiscs/F/<package>`. Listing the bucket works
-without a restore. With the project owner's AWS login:
+The script needs the package's game key, which is on its ledger page. The steps below read it
+from `GAME_KEY`; replace the example value with your package's key:
+
+```bash
+GAME_KEY=psworld-volume-84-01a1b692-bc46-777c-a3ef-b370cc5a8304
+```
+
+If the ledger is down, use `--prefix` with the copy's key prefix instead of `--game-key`, for
+example `--prefix hitsave-dumps/dumps/Redump/DVD-Video/Coverdiscs/F/<package>`. To find the
+prefix, list the bucket; listing works without a restore. With the project owner's AWS login:
 
 ```bash
 aws s3 ls s3://hitsave-backup-glacier/hitsave-dumps/dumps/ --profile hitsave
@@ -130,14 +139,14 @@ cost is a few cents, and the upload step below checks the bag as a whole.
 1. Start the restore:
 
    ```bash
-   $R /app/scripts/glacier-restore.py request --game-key KEY --tier Bulk
+   $R /app/scripts/glacier-restore.py request --game-key "${GAME_KEY?}" --tier Bulk
    ```
 
 2. Check whether the files are ready. Repeat this later, up to 48 hours (Bulk) or 12 hours
    (Standard) after step 1:
 
    ```bash
-   $R /app/scripts/glacier-restore.py status --game-key KEY
+   $R /app/scripts/glacier-restore.py status --game-key "${GAME_KEY?}"
    ```
 
    The output lists `ready` and `waiting` files. Go on once `waiting` is empty.
@@ -146,16 +155,15 @@ cost is a few cents, and the upload step below checks the bag as a whole.
    `problems` list means every file matches, and the script exits 0:
 
    ```bash
-   $R /app/scripts/glacier-restore.py fetch --game-key KEY --to /output/restore/KEY
+   $R /app/scripts/glacier-restore.py fetch --game-key "${GAME_KEY?}" --to "/output/restore/${GAME_KEY?}"
    ```
 
 4. Check the bag as a whole. Both commands must finish without output:
 
    ```bash
-   cd "$HOST_OUTPUT/restore/KEY"
-   sha256sum -c --quiet manifest-sha256.txt
-   sha256sum -c --quiet tagmanifest-sha256.txt
-   cd -
+   (cd "$HOST_OUTPUT/restore/${GAME_KEY?}" && \
+     sha256sum -c --quiet manifest-sha256.txt && \
+     sha256sum -c --quiet tagmanifest-sha256.txt)
    ```
 
 5. Put the package back on Wasabi, at the prefix the ledger has for it. The script uploads every
@@ -163,16 +171,20 @@ cost is a few cents, and the upload step below checks the bag as a whole.
    the bag, and lists them so you can decide what to do:
 
    ```bash
-   $R /app/scripts/upload-bag-wasabi.py /output/restore/KEY KEY
+   $R /app/scripts/upload-bag-wasabi.py "/output/restore/${GAME_KEY?}" "${GAME_KEY?}"
    ```
 
 6. Check the package on Wasabi again, so the ledger records a passing check:
 
    ```bash
-   $R /app/scripts/wasabi-fixity-check.py --game-key KEY
+   $R /app/scripts/wasabi-fixity-check.py --game-key "${GAME_KEY?}"
    ```
 
-7. Delete `$HOST_OUTPUT/restore/KEY` once the check passes.
+7. Once the check passes, delete the local restore:
+
+   ```bash
+   rm -r "$HOST_OUTPUT/restore/${GAME_KEY?}"
+   ```
 
 The bag's files are the same as before, so its `tagmanifest-sha256.txt` doesn't change and the
 nightly Glacier copy has nothing new to copy.
@@ -243,9 +255,10 @@ Restore the ledger and Omeka from their own backups. If Omeka is lost too, each 
 Repeat a restore test once a year, as for the other backups. Restore at least one large disc package and one press kit, fetch them, and check them against their own manifests:
 
 ```sh
-cd <restore folder>
-sha256sum -c --quiet manifest-sha256.txt
-sha256sum -c --quiet tagmanifest-sha256.txt
+RESTORE_DIR="$HOST_OUTPUT/restore/a-bird-story-test"   # the folder you fetched into
+(cd "${RESTORE_DIR?}" && \
+  sha256sum -c --quiet manifest-sha256.txt && \
+  sha256sum -c --quiet tagmanifest-sha256.txt)
 ```
 
 Both commands print nothing when every file matches. Don't upload a test restore to Wasabi.

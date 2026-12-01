@@ -1,19 +1,17 @@
 # hitsave-dump-sidecars
 
-Parsers for disc and cartridge dump sidecars:
+This package parses the sidecar files that come with disc and cartridge dumps. It is the single copy of the parser that both hitsave-archiver and hitsave-intake use.
 
 - `hitsave_dump_sidecars.redump`: Redump `submissionInfo.txt` (checksums, titles, disc image suffixes)
 - `hitsave_dump_sidecars.nointro`: No-Intro / dumping.guide sidecars
 - `hitsave_dump_sidecars.switch`: Nintendo Switch cart dumps (No-Intro `Submission.xml`)
 
-Pure standard library, no dependencies. It is the single copy used by both services:
+It uses only the standard library and has no dependencies.
 
-- **hitsave-archiver** installs it from this folder (`ingest-worker/Dockerfile`), for dump
-  classification and catalog metadata.
-- **hitsave-intake** installs it from GitHub, pinned to a commit in its `requirements.txt`. It
-  uses the parser to verify checksums before promoting a package to `ready/`.
+- hitsave-archiver installs it from this folder (`ingest-worker/Dockerfile`) to classify dumps and build catalog metadata.
+- hitsave-intake installs it from GitHub, pinned to a commit in its `requirements.txt`. Intake uses the parser to verify checksums before it promotes a package to `ready/`.
 
-## Changing the parser
+## Change the parser
 
 1. Edit it here and merge to `main` (tests: `tests/test_dump_redump_titles.py`,
    `tests/test_dump_nointro.py`).
