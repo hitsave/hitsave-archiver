@@ -65,7 +65,11 @@ On a production host, with real files in `hitsave-archiver-config`:
 
 ```bash
 source ../hitsave-archiver-config/host.env    # HOST_* paths and HITSAVE_PRIVATE_CONFIG
-python3 scripts/sync-preservation-config.py   # writes config/preservation/generated.env
+# write config/preservation/generated.env (needs PyYAML, so it runs in a container)
+docker run --rm -u "$(id -u):$(id -g)" -e HOME=/tmp \
+  -v "$PWD:/repo" -v "$(realpath "$HITSAVE_PRIVATE_CONFIG"):/private:ro" \
+  -e HITSAVE_PRIVATE_CONFIG=/private -w /repo python:3.12-slim-bookworm \
+  sh -c 'pip install --quiet --user --disable-pip-version-check pyyaml && python scripts/sync-preservation-config.py'
 docker compose up -d postgres clamav ledger
 (cd windmill_ops/docker && docker compose up -d)   # see windmill_ops/README.md
 ```
