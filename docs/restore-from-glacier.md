@@ -218,26 +218,32 @@ step.
    `wasabi:` section of `config/preservation/ingest.yaml` (endpoint and buckets) at it, and the
    credentials in `hitsave-archiver-config/secrets/wasabi-credentials.yaml`.
 2. Make sure the machine you restore to has room. Everything is about 1.2 TB.
-3. Start the restore of each bucket. This sends one request per file, about 134,000 in all:
+3. Start the restore of all four buckets the copy job copies (`wasabi.buckets` in
+   `config/preservation/ingest.yaml`). This sends one request per file, about 134,000 in all. A
+   bucket that holds no packages restores nothing:
 
    ```bash
-   $R /app/scripts/glacier-restore.py request --prefix hitsave-dumps --tier Bulk
-   $R /app/scripts/glacier-restore.py request --prefix hitsave-press-material --tier Bulk
+   BUCKETS="hitsave-dumps hitsave-press-material hitsave-other hitsave-analog"
+   for b in $BUCKETS; do
+     $R /app/scripts/glacier-restore.py request --prefix "$b" --tier Bulk || break
+   done
    ```
 
-4. After 48 hours, check that nothing is still waiting. The output lists every file, so count
-   them:
+4. After 48 hours, check that nothing is still waiting. Each line must end in `0`:
 
    ```bash
-   $R /app/scripts/glacier-restore.py status --prefix hitsave-dumps | jq '.waiting | length'
+   for b in $BUCKETS; do
+     echo "$b $($R /app/scripts/glacier-restore.py status --prefix "$b" | jq '.waiting | length')"
+   done
    ```
 
-5. Download each bucket within 7 days of the restore finishing. Restored files stop being
+5. Download every bucket within 7 days of the restore finishing. Restored files stop being
    readable after that, and a new restore costs the same again:
 
    ```bash
-   $R /app/scripts/glacier-restore.py fetch --prefix hitsave-dumps --to /output/restore/hitsave-dumps
-   $R /app/scripts/glacier-restore.py fetch --prefix hitsave-press-material --to /output/restore/hitsave-press-material
+   for b in $BUCKETS; do
+     $R /app/scripts/glacier-restore.py fetch --prefix "$b" --to "/output/restore/$b" || break
+   done
    ```
 
 6. Upload each package with `upload-bag-wasabi.py`, as in step 5 of the repair. This needs the

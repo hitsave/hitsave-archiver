@@ -29,11 +29,17 @@ CI and the laptop Compose overrides (`docker-compose.ci.yml`) use the same templ
 `.ci/private-config/` before tests, so there are no duplicate committed copies.
 
 Then write the preservation stack's env file (`config/preservation/generated.env`) from the
-private `preservation/database.yaml`:
+private `preservation/database.yaml`. The script needs Python with PyYAML, so run it in a
+container instead of on the host:
 
 ```bash
-python3 scripts/sync-preservation-config.py
+docker run --rm -u "$(id -u):$(id -g)" -e HOME=/tmp \
+  -v "$PWD:/repo" -v "$(realpath "${HITSAVE_PRIVATE_CONFIG:-../hitsave-archiver-config}"):/private:ro" \
+  -e HITSAVE_PRIVATE_CONFIG=/private -w /repo python:3.12-slim-bookworm \
+  sh -c 'pip install --quiet --user --disable-pip-version-check pyyaml && python scripts/sync-preservation-config.py'
 ```
+
+It prints `Wrote /repo/config/preservation/generated.env` when it succeeds.
 
 ## Private checkout layout
 

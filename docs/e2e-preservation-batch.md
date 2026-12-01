@@ -42,10 +42,14 @@ edit `source_subpath` / `select` in your copy:
 cp config/preservation/batch.yml.example config/preservation/batch-my-run.yml
 ```
 
-Then write the env file and expand the batch:
+Then write the env file in a container, as in [operator-config.md](operator-config.md), and expand
+the batch:
 
 ```bash
-python3 scripts/sync-preservation-config.py && \
+docker run --rm -u "$(id -u):$(id -g)" -e HOME=/tmp \
+  -v "$PWD:/repo" -v "$(realpath "${HITSAVE_PRIVATE_CONFIG:-../hitsave-archiver-config}"):/private:ro" \
+  -e HITSAVE_PRIVATE_CONFIG=/private -w /repo python:3.12-slim-bookworm \
+  sh -c 'pip install --quiet --user --disable-pip-version-check pyyaml && python scripts/sync-preservation-config.py' && \
   ./scripts/batch-expand-preservation.sh config/preservation/batch-my-run.yml
 ```
 
