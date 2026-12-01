@@ -1,18 +1,24 @@
 # hitsave-archiver
 
-Public preservation machinery for [HitSave](https://hitsave.org). It turns contributor material
-into RFC 8493 BagIt packages:
+The preservation pipeline for [HitSave](https://hitsave.org)'s video game archive. It turns the
+dumps and press material that contributors upload into permanent archive packages and catalog
+records on [archive.hitsave.org](https://archive.hitsave.org).
 
-1. Scan with ClamAV.
-2. Package as BagIt.
-3. Upload the unpacked bag to Wasabi, the permanent copy.
-4. Record the package in a Postgres ledger.
-5. Catalog it in Omeka S at [archive.hitsave.org](https://archive.hitsave.org).
+- **Archivists:** start with [docs/archivist-guide.md](docs/archivist-guide.md). It shows how to
+  add material, follow it in the ledger, and correct or publish its catalog record, all without a
+  terminal.
+- **Admins and developers:** read [How it runs](#how-it-runs) and the
+  [Documentation](#documentation) table below.
 
-**Archivists start here: [docs/archivist-guide.md](docs/archivist-guide.md).** It covers how to add
-material, follow its progress, correct catalog records, and what's in each package.
+For each upload, the pipeline:
 
-**Credentials never belong in this repo.** They live in the private `hitsave-archiver-config`
+1. Scans every file with ClamAV.
+2. Packages the files as an RFC 8493 BagIt bag.
+3. Uploads the unpacked bag to Wasabi, the permanent copy.
+4. Records the package in a Postgres ledger.
+5. Catalogs it in Omeka S at archive.hitsave.org.
+
+Credentials never belong in this repo. They live in the private `hitsave-archiver-config`
 checkout, mounted at runtime. See [docs/operator-config.md](docs/operator-config.md).
 
 ## How it runs
@@ -69,6 +75,7 @@ docker compose up -d postgres clamav ledger
 | Read this | For |
 |---|---|
 | [archivist-guide.md](docs/archivist-guide.md) | Adding material, monitoring, corrections, what's in a package |
+| [damaged-files.md](docs/damaged-files.md), [disc-contents.md](docs/disc-contents.md), [tombstones.md](docs/tombstones.md) | Damaged files, files shown from data discs, duplicate records |
 | [remote-intake-lanes.md](docs/remote-intake-lanes.md) | How Drive and Wasabi intake works end to end |
 | [storage-retention.md](docs/storage-retention.md) | Which copies are permanent, fixity schedule, pruning |
 | [oais-bagit-preservation-plan.md](docs/oais-bagit-preservation-plan.md) | OAIS roles, BagIt layout, Wasabi keys, Omeka access |
