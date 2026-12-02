@@ -71,13 +71,21 @@ def merge_staff_preservation_uri(
     item_body: dict,
     term: str,
     new_row: dict[str, Any],
+    other_rows: list[dict[str, Any]] | None = None,
 ) -> dict[str, list]:
-    """Keep non-s3 relation/URI values; store exactly one staff s3:// row (private)."""
-    uri = str(new_row.get("@id") or "")
+    """Keep non-s3 relation/URI values; store one staff s3:// row per bag on the item.
+
+    `other_rows` are the URIs of the item's other bags (other ledger rows on the same item).
+    Any other s3:// value is stale and is dropped.
+    """
     rows = [dict(row) for row in (item_body.get(term) or [])]
     rows = [row for row in rows if not is_wasabi_s3_uri(str(row.get("@id") or ""))]
-    if uri:
-        rows.append(new_row)
+    seen: set[str] = set()
+    for row in [*(other_rows or []), new_row]:
+        uri = str(row.get("@id") or "")
+        if uri and uri not in seen:
+            seen.add(uri)
+            rows.append(row)
     return {term: rows}
 
 
@@ -91,6 +99,7 @@ def _patch_item_aip_uri(
     uri_property: str,
     uri_is_public: bool,
     api,
+    other_uris: list[str] | None = None,
 ) -> bool:
     get_url = api.api_url(base, f"items/{item_id}", creds)
     resp = session.get(get_url, headers={"Accept": "application/ld+json"}, timeout=120)
@@ -99,20 +108,22 @@ def _patch_item_aip_uri(
     item_body = resp.json()
     pid = api.resolve_property_id(session, base, creds, uri_property)
     row = uri_value_row(pid, aip_uri, is_public=uri_is_public)
+    others = [uri_value_row(pid, u, is_public=uri_is_public) for u in sorted(set(other_uris or [])) if u != aip_uri]
     bibo_fix = filter_bibo_uri_public(item_body)
     s3_rows = [
         row
         for row in (item_body.get(uri_property) or [])
         if is_wasabi_s3_uri(str(row.get("@id") or ""))
     ]
+    wanted = {aip_uri, *(r["@id"] for r in others)}
     relation_ok = (
-        len(s3_rows) == 1
-        and str(s3_rows[0].get("@id") or "") == aip_uri
-        and bool(s3_rows[0].get("is_public")) == uri_is_public
+        len(s3_rows) == len(wanted)
+        and {str(r.get("@id") or "") for r in s3_rows} == wanted
+        and all(bool(r.get("is_public")) == uri_is_public for r in s3_rows)
     )
     if relation_ok and not bibo_fix:
         return False
-    updates: dict[str, list] = merge_staff_preservation_uri(item_body, uri_property, row)
+    updates: dict[str, list] = merge_staff_preservation_uri(item_body, uri_property, row, others)
     if bibo_fix:
         updates = {**updates, **bibo_fix}
     api.patch_item_rdf_values(session, base, creds, item_id, updates, item_body=item_body)
@@ -190,7 +201,6 @@ def ledger_preservation_package_s3_uri(
     db_cfg: dict, game_key: str, wasabi: dict
 ) -> str | None:
     """BagIt s3:// URI from ledger (package_storage_prefix or legacy keys)."""
-    from preservation_common import wasabi_bucket_for_storage_prefix
     if psycopg is None:
         raise RuntimeError("psycopg required")
     conn = psycopg.connect(
@@ -214,6 +224,37 @@ def ledger_preservation_package_s3_uri(
         conn.close()
     if not row:
         return None
+    return _s3_uri_from_ledger_row(row, wasabi)
+
+
+def ledger_other_bag_s3_uris(db_cfg: dict, item_id: int, game_key: str, wasabi: dict) -> list[str]:
+    """s3:// URIs of the item's other bags: complete ledger rows on the same Omeka item."""
+    if psycopg is None:
+        raise RuntimeError("psycopg required")
+    with psycopg.connect(
+        host=db_cfg["host"],
+        port=int(db_cfg.get("port", 5432)),
+        dbname=db_cfg["database"],
+        user=db_cfg["user"],
+        password=db_cfg["password"],
+    ) as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                """
+                SELECT package_storage_prefix, aip_wasabi_prefix, ingest_kind
+                FROM game_ingest
+                WHERE omeka_item_id = %s AND game_key <> %s AND status = 'complete'
+                """,
+                (item_id, game_key),
+            )
+            rows = cur.fetchall()
+    return sorted({u for u in (_s3_uri_from_ledger_row(r, wasabi) for r in rows) if u})
+
+
+def _s3_uri_from_ledger_row(row, wasabi: dict) -> str | None:
+    """(package_storage_prefix, aip_wasabi_prefix, ingest_kind) -> the bag's s3:// URI."""
+    from preservation_common import wasabi_bucket_for_storage_prefix
+
     storage_prefix, aip_prefix, ingest_kind = row[0], row[1], row[2]
     kind = str(ingest_kind or "").strip() or None
     if storage_prefix:
@@ -314,5 +355,6 @@ def apply_item_aip_uri(
         uri_property=term,
         uri_is_public=is_public,
         api=api,
+        other_uris=ledger_other_bag_s3_uris(db_cfg, item_id, game_key, wasabi),
     )
     return uri

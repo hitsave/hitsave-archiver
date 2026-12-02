@@ -74,21 +74,39 @@ def test_item_media_in_item_order() -> None:
     assert [b["o:id"] for b in got] == [2, 1]
 
 
-def test_existing_package_is_found_but_disc_contents_is_not() -> None:
-    media = [_flat(1), _pkg(9, prefix="disc-contents/x"), _pkg(7)]
-    assert m.existing_package_id(media, dip_ingester=DIP) == 7
-    assert m.existing_package_id([_flat(1)], dip_ingester=DIP) is None
+OURS = "press-material/C/current-folder-01b"
+NOBODY = (set(), set())
 
 
-def test_rerun_with_our_package_is_ok() -> None:
-    assert m.check_existing_package(None, None, 5) is False
-    assert m.check_existing_package(7, 7, 5) is True
+def _ours(media, ledger_media=None, others=NOBODY):
+    return m.our_package_id(
+        media, dip_ingester=DIP, ledger_media_id=ledger_media, package_storage_prefix=OURS,
+        others=others, item_id=5,
+    )
+
+
+def test_item_without_a_bag_gets_one() -> None:
+    assert _ours([_flat(1)]) is None
+    assert _ours([_flat(1), _pkg(9, prefix="disc-contents/x")]) is None
+
+
+def test_rerun_finds_our_package_by_media_id_or_prefix() -> None:
+    assert _ours([_pkg(7)], ledger_media=7) == 7
+    # The ledger update failed after the media was added: the prefix still identifies it.
+    assert _ours([_pkg(7), _pkg(8, prefix=OURS)]) == 8
+
+
+def test_second_bag_next_to_another_ledger_rows_bag() -> None:
+    by_media = ({7}, set())
+    by_prefix = (set(), {"press-material/B/bmx-xxx-01a"})
+    assert _ours([_flat(1), _pkg(7)], others=by_media) is None
+    assert _ours([_flat(1), _pkg(7)], others=by_prefix) is None
 
 
 @pytest.mark.parametrize("ledger_media", [None, 8])
-def test_someone_elses_package_stops(ledger_media) -> None:
+def test_package_no_ledger_row_owns_stops(ledger_media) -> None:
     with pytest.raises(SystemExit):
-        m.check_existing_package(7, ledger_media, 5)
+        _ours([_pkg(7)], ledger_media=ledger_media)
 
 
 def test_only_public_flat_media_are_hidden() -> None:

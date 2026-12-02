@@ -51,3 +51,23 @@ def test_merge_staff_preservation_uri_replaces_s3() -> None:
     assert out[term][-1]["is_public"] is False
 
 
+
+
+def test_merge_staff_preservation_uri_keeps_one_row_per_bag() -> None:
+    term = "dcterms:relation"
+    a = "s3://hitsave-press/press-material/A/first/"
+    b = "s3://hitsave-press/press-material/C/second/"
+    stale = "s3://hitsave-incoming/press-material/old/"
+    item = {term: [{"@id": "https://example.org/link"}, {"@id": a}, {"@id": stale}]}
+    out = merge_staff_preservation_uri(
+        item, term, uri_value_row(1, b, is_public=False), [uri_value_row(1, a, is_public=False)]
+    )
+    assert [r["@id"] for r in out[term]] == ["https://example.org/link", a, b]
+
+
+def test_merge_staff_preservation_uri_no_duplicate_when_other_equals_new() -> None:
+    term = "dcterms:relation"
+    a = "s3://hitsave-press/press-material/A/first/"
+    out = merge_staff_preservation_uri({}, term, uri_value_row(1, a, is_public=False),
+                                       [uri_value_row(1, a, is_public=False)])
+    assert [r["@id"] for r in out[term]] == [a]

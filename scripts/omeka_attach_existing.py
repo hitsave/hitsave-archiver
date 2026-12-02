@@ -1,15 +1,17 @@
 """Attach a new bag to an Omeka item that already exists (game YAML `attach_to_omeka_item`).
 
-Used for press kits that were catalogued by hand before the bag pipeline: the item keeps its
-title, description and other values. Registration adds the bag as a DIP package media with
-the item's own visibility, then hides the item's older flat file media (they stay on the item,
-private, so nothing is lost and they can be shown again).
+Used for press kits that were catalogued by hand before the bag pipeline, and for a second
+folder of press material for a game that already has an item (it then holds several bags,
+one ledger row each). The item keeps its title, description and other values. Registration
+adds the bag as a DIP package media with the item's own visibility, then hides the item's
+older flat file media (they stay on the item, private, so nothing is lost and they can be
+shown again).
 """
 from __future__ import annotations
 
 from typing import Any, Callable
 
-from omeka_dip_media import media_is_dip_package
+from omeka_dip_media import Others, media_is_dip_package, package_is_owned, pick_dip_media_id
 
 ApiUrl = Callable[[str, str, dict], str]
 JSON_LD = {"Accept": "application/ld+json"}
@@ -55,27 +57,40 @@ def item_media(session: Any, base: str, creds: dict, item_body: dict, *, api_url
     return out
 
 
-def existing_package_id(media: list[dict], *, dip_ingester: str) -> int | None:
-    for body in media:
-        if media_is_dip_package(body, dip_ingester=dip_ingester):
-            return int(body["o:id"])
-    return None
+def our_package_id(
+    media: list[dict],
+    *,
+    dip_ingester: str,
+    ledger_media_id: int | None,
+    package_storage_prefix: str,
+    others: Others,
+    item_id: int,
+) -> int | None:
+    """This bag's package media on the item (a rerun), or None when it still has to be added.
 
-
-def check_existing_package(package_id: int | None, ledger_media_id: int | None, item_id: int) -> bool:
-    """True when the item already holds this ledger row's bag (a rerun).
-
-    A package media the ledger doesn't know about belongs to another bag: stop rather than
-    repoint it or add a second package.
+    An item can hold several bags: packages that other ledger rows own stay as they are. A
+    package that no ledger row owns stops the run, rather than guessing whose it is.
     """
-    if package_id is None:
-        return False
-    if ledger_media_id is not None and int(ledger_media_id) == package_id:
-        return True
-    raise SystemExit(
-        f"Item {item_id} already has a bag (media {package_id}) that this ledger row didn't attach; "
-        "not adding a second one"
+    mine = pick_dip_media_id(
+        media,
+        dip_ingester=dip_ingester,
+        ledger_media_id=ledger_media_id,
+        package_storage_prefix=package_storage_prefix,
+        legacy_single=False,
     )
+    if mine is not None:
+        return mine
+    unknown = [
+        int(b["o:id"])
+        for b in media
+        if media_is_dip_package(b, dip_ingester=dip_ingester) and not package_is_owned(b, others)
+    ]
+    if unknown:
+        raise SystemExit(
+            f"Item {item_id} has a bag (media {', '.join(map(str, unknown))}) that no ledger row owns; "
+            "not adding another until that is sorted out"
+        )
+    return None
 
 
 def flat_media_to_hide(media: list[dict], *, keep_media_id: int, dip_ingester: str) -> list[dict]:

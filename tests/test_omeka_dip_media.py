@@ -7,7 +7,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
 
-from omeka_dip_media import media_is_dip_package  # noqa: E402
+from omeka_dip_media import media_is_dip_package, pick_dip_media_id  # noqa: E402
 
 
 def test_dip_package_renderer() -> None:
@@ -42,3 +42,42 @@ def test_non_dip_file_media_not_dip() -> None:
         "data": {"original_filename": "notes.bin"},
     }
     assert not media_is_dip_package(body, dip_ingester="omeka_dip_package")
+
+
+DIP = "omeka_dip_package"
+
+
+def _pkg(mid: int, prefix: str = "") -> dict:
+    data = {"package_storage_prefix": prefix, "dip_storage": "wasabi-s3"} if prefix else {}
+    return {"o:id": mid, "o:renderer": DIP, "data": data}
+
+
+def _pick(media, **kw):
+    return pick_dip_media_id(media, dip_ingester=DIP, **kw)
+
+
+def test_pick_with_no_bag_details_on_one_package_item() -> None:
+    # Older items: one package, maybe a local DIP without a prefix, nobody else owns it.
+    assert _pick([_pkg(7)]) == 7
+    assert _pick([_pkg(7, "press-material/A/old/")], package_storage_prefix="press-material/A/new") == 7
+
+
+def test_pick_this_bags_package_on_a_two_bag_item() -> None:
+    media = [_pkg(7, "press-material/A/first"), _pkg(9, "press-material/C/second/")]
+    assert _pick(media, ledger_media_id=9) == 9
+    assert _pick(media, package_storage_prefix="/press-material/C/second") == 9
+    assert _pick(media, package_storage_prefix="press-material/A/first") == 7
+
+
+def test_pick_never_takes_another_rows_package() -> None:
+    media = [_pkg(7, "press-material/A/first")]
+    assert _pick(media, package_storage_prefix="press-material/C/second", others=({7}, set())) is None
+    assert _pick(media, package_storage_prefix="press-material/C/second",
+                 others=(set(), {"press-material/A/first"})) is None
+    # Two packages and neither is ours: no guessing.
+    assert _pick([_pkg(7, "a/x"), _pkg(9, "b/y")], package_storage_prefix="c/z") is None
+
+
+def test_pick_ignores_disc_contents() -> None:
+    assert _pick([_pkg(5, "disc-contents/x")], package_storage_prefix="disc-contents/x") is None
+    assert _pick([_pkg(5, "disc-contents/x"), _pkg(7, "dumps/x")], ledger_media_id=5) == 7
