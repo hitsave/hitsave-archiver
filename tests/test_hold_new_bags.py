@@ -227,3 +227,46 @@ def test_empty_and_unavailable_pages() -> None:
     assert "No new packages waiting" in render_package_review_empty(status_config={}).decode()
     assert "still loading" in render_package_review_unavailable(loading=True, status_config={}).decode()
     assert "Couldn" in render_package_review_unavailable(loading=False, status_config={}).decode()
+
+
+# --- post-register check ---------------------------------------------------------------------------
+
+class _Session:
+    def __init__(self, answers):
+        self.answers = list(answers)
+        self.calls = 0
+
+    def get(self, url, **kw):
+        self.calls += 1
+        a = self.answers.pop(0)
+        if isinstance(a, Exception):
+            raise a
+        return a
+
+
+class _ItemResp:
+    def __init__(self, ok, media_ids=()):
+        self.ok = ok
+        self._media = [{"o:id": m} for m in media_ids]
+
+    def json(self):
+        return {"o:media": self._media}
+
+
+def _url(base, path, creds):
+    return f"{base}/{path}"
+
+
+def test_package_check_retries_a_failed_read() -> None:
+    from omeka_attach_existing import package_on_item
+
+    s = _Session([_ItemResp(False), ConnectionError("blip"), _ItemResp(True, [28059, 44869])])
+    assert package_on_item(s, "b", {}, 28058, 44869, api_url=_url, sleep=lambda _: None) is True
+    assert s.calls == 3
+
+
+def test_package_check_fails_when_the_package_never_shows() -> None:
+    from omeka_attach_existing import package_on_item
+
+    s = _Session([_ItemResp(True, [28059])] * 3)
+    assert package_on_item(s, "b", {}, 28058, 44869, api_url=_url, sleep=lambda _: None) is False

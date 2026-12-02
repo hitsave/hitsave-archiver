@@ -371,8 +371,8 @@ def _attach_to_existing_item(
             api_url=api_url,
         )
     update_ledger(conn, game_key, item_id, media_id)
-    if not item_has_dip_package_media(session, base, creds, item_id, dip_ingester):
-        raise RuntimeError(f"Post-register verification failed for item {item_id} (no DIP package media)")
+    if not attach_existing.package_on_item(session, base, creds, item_id, media_id, api_url=api_url):
+        raise RuntimeError(f"Post-register verification failed for item {item_id} (package media {media_id} not on it)")
     hidden = []
     for body in attach_existing.flat_media_to_hide(media, keep_media_id=media_id, dip_ingester=dip_ingester):
         attach_existing.hide_media(session, base, creds, int(body["o:id"]), api_url=api_url)
