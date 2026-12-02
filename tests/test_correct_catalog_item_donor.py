@@ -64,6 +64,19 @@ def test_title_change_without_ledger_row_skips_the_bag(omeka, monkeypatch, capsy
     assert "no package on Wasabi" in capsys.readouterr().err
 
 
+def test_last_stdout_line_is_a_one_line_summary(omeka, monkeypatch, capsys) -> None:
+    """Windmill returns a bash script's last stdout line as the job result."""
+    import json
+
+    _main(monkeypatch, "--omeka-ref", "16396", "--title", "New title", "--donor", "A")
+    last = capsys.readouterr().out.strip().splitlines()[-1]
+    assert json.loads(last) == {
+        "omeka_item_id": 16396,
+        "patched_properties": ["dcterms:provenance", "dcterms:title", "o:title"],
+        "wasabi": "skipped: no ledger row, so no package on Wasabi",
+    }
+
+
 def test_removing_moby_match_still_needs_the_ledger(omeka, monkeypatch) -> None:
     monkeypatch.setattr(cc, "_ledger_rows_by_omeka_item_id", lambda item_id, required=True: (_ for _ in ()).throw(
         SystemExit("No ledger row")) if required else [])
