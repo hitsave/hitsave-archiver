@@ -246,7 +246,10 @@ a **MobyGames match** is usually quickest to check; **ambiguous** and **no MobyG
 closer look.
 
 Each record shows its title, MobyGames link, developers, publishers and description as the catalog
-has them now. **Omeka admin** opens the record there if you want to look at the files.
+has them now. **Omeka admin** opens the record there if you want to look at the files. A record
+with more than one package lists them all (folder, date added, file count, size), because
+publishing makes every package public. Damaged files from all its packages show above the buttons,
+with a Package column saying which package each file is in.
 
 - **Publish and next** puts the record on the public site and shows the next one. A green line
   confirms it; a red one says why it failed, and the same record stays on screen.
@@ -268,8 +271,9 @@ it. **Review → New packages** lists these packages one at a time, oldest first
 published packages stay on the public site meanwhile.
 
 Each entry shows the record's title, the new package (its folder, when it was added, its file count
-and size), and the packages already public on the record. **See this package in the Omeka admin**
-opens the new package there; the public page shows only published packages.
+and size), the packages already public on the record, and the new package's damaged files, if it has
+any. **See this package in the Omeka admin** opens the new package there; the public page shows only
+published packages.
 
 - **Publish package and next** makes only this package public and shows the next one.
 - **Skip** leaves it hidden; skipped packages come round again.

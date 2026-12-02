@@ -11,6 +11,7 @@ import html
 from typing import Any, Callable
 from urllib.parse import urlencode
 
+from damaged_panel import render_damaged_panel
 from formatting import ark_url, item_href
 from site_ui import render_page_shell
 
@@ -53,12 +54,17 @@ def next_held(
 
 def other_bags(connect: ConnectFn, item_id: int, row_id: int) -> list[dict[str, Any]]:
     """The item's other complete bags, oldest first (for the "already on this item" list)."""
+    return [b for b in bags_on_item(connect, item_id) if int(b["id"]) != int(row_id)]
+
+
+def bags_on_item(connect: ConnectFn, item_id: int) -> list[dict[str, Any]]:
+    """Every complete bag on the item, oldest first, with what the review cards show of it."""
     with connect() as conn:
         with conn.cursor() as cur:
             cur.execute(
-                "SELECT game_key, source_path, file_count, total_bytes, created_at FROM game_ingest"
-                " WHERE omeka_item_id = %s AND status = 'complete' AND id <> %s ORDER BY id",
-                (item_id, row_id),
+                "SELECT id, game_key, source_path, file_count, total_bytes, created_at, inventory_json"
+                " FROM game_ingest WHERE omeka_item_id = %s AND status = 'complete' ORDER BY id",
+                (item_id,),
             )
             cols = [d[0] for d in cur.description]
             return [dict(zip(cols, r)) for r in cur.fetchall()]
@@ -96,7 +102,7 @@ def _size(n: Any) -> str:
     return "—"
 
 
-def _folder(row: dict[str, Any]) -> str:
+def bag_folder(row: dict[str, Any]) -> str:
     path = str(row.get("source_path") or "").rstrip("/")
     return path.rsplit("/", 1)[-1] if path else "—"
 
@@ -105,9 +111,9 @@ def _date(value: Any) -> str:
     return value.strftime("%-d %b %Y") if hasattr(value, "strftime") else str(value or "—")
 
 
-def _bag_line(row: dict[str, Any]) -> str:
+def bag_line(row: dict[str, Any]) -> str:
     return (
-        f'<a href="{html.escape(item_href(str(row.get("game_key") or "")))}">{html.escape(_folder(row))}</a>'
+        f'<a href="{html.escape(item_href(str(row.get("game_key") or "")))}">{html.escape(bag_folder(row))}</a>'
         f" · added {html.escape(_date(row.get('created_at')))}"
         f" · {int(row.get('file_count') or 0):,} files · {html.escape(_size(row.get('total_bytes')))}"
     )
@@ -145,7 +151,7 @@ def render_package_review_page(
     admin_media = html.escape(f"{admin_base}/media/{media_id}/show")
     admin_item = html.escape(f"{admin_base}/item/{item_id}/show")
     public = html.escape(ark_url(site_base, item_id))
-    other_list = "".join(f"<li>{_bag_line(o)}</li>" for o in others) or "<li class=\"muted\">none</li>"
+    other_list = "".join(f"<li>{bag_line(o)}</li>" for o in others) or "<li class=\"muted\">none</li>"
     inner = f"""{_INTRO}
 {tab_links(left, active="packages")}
 <div class="panel review-card">
@@ -154,10 +160,11 @@ def render_package_review_page(
 <p>Omeka item {item_id} · <a href="{public}" target="_blank" rel="noopener">Public page ↗</a>
  (shows only published packages) · <a href="{admin_item}" target="_blank" rel="noopener">Omeka admin ↗</a></p>
 <table class="kv review-kv"><tbody>
-<tr><th scope="row">New package</th><td>{_bag_line(row)}<br>
+<tr><th scope="row">New package</th><td>{bag_line(row)}<br>
 <a href="{admin_media}" target="_blank" rel="noopener">See this package in the Omeka admin ↗</a></td></tr>
 <tr><th scope="row">Already public</th><td><ul class="plain">{other_list}</ul></td></tr>
 </tbody></table>
+{render_damaged_panel(row, is_public=False)}
 <form method="post" action="/review/packages/publish" class="actions review-actions">
 <input type="hidden" name="omeka_ref" value="{item_id}">
 <input type="hidden" name="game_key" value="{html.escape(key)}">

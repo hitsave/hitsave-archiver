@@ -30,6 +30,7 @@ from catalog_quarantine import (
 )
 from package_review import (
     REJECT_REASON,
+    bags_on_item,
     held_count,
     next_held,
     other_bags,
@@ -225,6 +226,7 @@ def render_review(qs: dict[str, list[str]]) -> bytes | str:
     return render_review_page(
         row=row, item=item, counts=counts, moby=moby, status_config=CONFIG, admin_base=ADMIN, site_base=SITE,
         tabs=review_tab_links(held_packages_count(), active="records"),
+        bags=bags_on_item(connect, int(row["omeka_item_id"])),
     )
 
 

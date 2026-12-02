@@ -270,3 +270,57 @@ def test_package_check_fails_when_the_package_never_shows() -> None:
 
     s = _Session([_ItemResp(True, [28059])] * 3)
     assert package_on_item(s, "b", {}, 28058, 44869, api_url=_url, sleep=lambda _: None) is False
+
+
+# --- review cards: every package, damaged files from every package -------------------------------
+
+DAMAGED = {"files": [
+    {"path": "data/A Hat in Time/shot.jpg", "size_bytes": 9,
+     "integrity": {"status": "damaged", "check": "pillow", "detail": "not a readable image (unknown or corrupt header)"}},
+]}
+
+
+def _records_page(bags):
+    from review_queue import render_review_page
+
+    row = {"id": 1063, "game_key": "a-hat-in-time-01a151ce", "omeka_item_id": 26749, "moby_status": "ok",
+           "moby_title": "A Hat in Time", "status": "complete"}
+    return html.unescape(render_review_page(
+        row=row, item={"o:title": "A Hat in Time"}, counts={"": 1}, moby="", status_config={},
+        admin_base=ADMIN, site_base=SITE, bags=bags,
+    ).decode())
+
+
+def test_records_card_lists_every_package_and_their_damaged_files() -> None:
+    first = dict(OTHER, id=1063, inventory_json={"files": []})
+    newer = dict(ROW, inventory_json=DAMAGED)
+    page = _records_page([first, newer])
+    assert "<strong>2 packages</strong> on this record. Publishing makes all of them public." in page
+    assert "A_Hat_In_Time</a> · added 19 Oct 2026" in page and "A Hat in Time</a> · added 2 Dec 2026" in page
+    # The damaged file is in the newer bag, not the one the queue row points at.
+    assert "Damaged files (1)" in page and "shot.jpg" in page
+    assert "<th scope=\"col\">Package</th>" in page and "<td>A Hat in Time</td>" in page
+
+
+def test_records_card_with_one_package_looks_as_before() -> None:
+    page = _records_page([dict(OTHER, id=1063, inventory_json=DAMAGED)])
+    assert "packages on this record" not in page
+    assert "Damaged files (1)" in page and "<th scope=\"col\">Package</th>" not in page
+
+
+def test_package_card_shows_the_new_packages_damaged_files() -> None:
+    page = html.unescape(render_package_review_page(
+        row=dict(ROW, inventory_json=DAMAGED), item={"o:title": "A Hat in Time"}, others=[OTHER], left=1,
+        status_config={}, admin_base=ADMIN, site_base=SITE,
+    ).decode())
+    assert "Damaged files (1)" in page and page.index("Damaged files (1)") < page.index("Publish package and next")
+
+
+def test_public_damaged_page_leaves_out_held_packages() -> None:
+    dfp = _script("publish-damaged-files-page")
+    rows = [
+        {"game_key": "first", "omeka_item_id": 26749, "omeka_media_id": 26750, "inventory_json": DAMAGED},
+        {"game_key": "held", "omeka_item_id": 26749, "omeka_media_id": 44841, "inventory_json": DAMAGED},
+    ]
+    items = dfp.damaged_entries(rows, item_title=lambda i: "A Hat in Time", media_public=lambda m: m == 26750)
+    assert len(items) == 1 and items[0]["item_id"] == 26749

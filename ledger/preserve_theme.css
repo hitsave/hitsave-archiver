@@ -870,3 +870,5 @@ table.review-kv td {
 ul.plain { list-style: none; padding-left: 0; margin: 0; }
 details.reject { margin-top: 1rem; }
 details.reject form { margin-top: 0.5rem; }
+.review-packages { margin: 1rem 0; }
+.review-packages p { margin: 0 0 0.25rem; }
