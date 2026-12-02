@@ -87,7 +87,8 @@ def _ledger_row(game_key: str) -> dict:
     return _row_to_ledger(row)
 
 
-def _ledger_row_by_omeka_item_id(item_id: int) -> dict:
+def _ledger_rows_by_omeka_item_id(item_id: int) -> list[dict]:
+    """Every ledger row (bag) on the item, oldest first. An item can hold several bags."""
     conn = _ledger_connect()
     try:
         with conn.cursor() as cur:
@@ -97,15 +98,16 @@ def _ledger_row_by_omeka_item_id(item_id: int) -> dict:
                        title_slug, sort_letter, inventory_json
                 FROM game_ingest
                 WHERE omeka_item_id = %s
+                ORDER BY id
                 """,
                 (item_id,),
             )
-            row = cur.fetchone()
+            rows = cur.fetchall()
     finally:
         conn.close()
-    if not row:
+    if not rows:
         raise SystemExit(f"No ledger row for omeka_item_id={item_id}")
-    return _row_to_ledger(row)
+    return [_row_to_ledger(row) for row in rows]
 
 
 def patch_omeka(
@@ -335,24 +337,25 @@ def main() -> None:
     )
 
     if args.omeka_item_id is not None:
-        ledger = _ledger_row_by_omeka_item_id(args.omeka_item_id)
+        ledgers = _ledger_rows_by_omeka_item_id(args.omeka_item_id)
     else:
-        ledger = _ledger_row(args.game_key)
+        ledgers = [_ledger_row(args.game_key)]
     patch_omeka(
-        item_id=int(ledger["omeka_item_id"]),
+        item_id=int(ledgers[0]["omeka_item_id"]),
         title=args.title,
         description=description,
         reference_uri=args.reference_uri,
         former_title=args.former_title,
     )
-    patch_wasabi_bag(
-        ledger=ledger,
-        title=args.title,
-        reference_uri=args.reference_uri,
-        former_title=args.former_title,
-        correction_summary=args.correction_summary,
-        execute=args.execute,
-    )
+    for ledger in ledgers:
+        patch_wasabi_bag(
+            ledger=ledger,
+            title=args.title,
+            reference_uri=args.reference_uri,
+            former_title=args.former_title,
+            correction_summary=args.correction_summary,
+            execute=args.execute,
+        )
 
 
 if __name__ == "__main__":

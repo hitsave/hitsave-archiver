@@ -31,7 +31,7 @@ def omeka(monkeypatch):
     monkeypatch.setattr(cc.register_api, "uri_value", lambda pid, uri, label=None: {"property_id": pid, "@id": uri})
     monkeypatch.setattr(cc.register_api, "patch_item_rdf_values",
                         lambda s, b, c, item_id, updates, item_body=None: calls.update(updates=updates))
-    monkeypatch.setattr(cc, "_ledger_row_by_omeka_item_id", lambda item_id, required=True: None)
+    monkeypatch.setattr(cc, "_ledger_rows_by_omeka_item_id", lambda item_id, required=True: [])
     return calls
 
 
@@ -62,8 +62,8 @@ def _moby(monkeypatch, developers, publishers):
 def ledger(monkeypatch):
     """The item has a ledger row; records what the ledger match is set to."""
     set_to: list = []
-    monkeypatch.setattr(cc, "_ledger_row_by_omeka_item_id",
-                        lambda item_id, required=True: {"game_key": "right-game-01", "inventory_json": {}})
+    monkeypatch.setattr(cc, "_ledger_rows_by_omeka_item_id",
+                        lambda item_id, required=True: [{"game_key": "right-game-01", "inventory_json": {}}])
     monkeypatch.setattr(cc, "_set_ledger_moby_match", lambda key, game: set_to.append((key, game)))
     stub = type("W", (), {"patch_wasabi_bag": staticmethod(lambda **kw: None)})
     monkeypatch.setattr(cc, "_patch_wasabi_module", lambda: stub)
@@ -128,3 +128,19 @@ def test_failed_lookup_leaves_the_ledger_match_alone(omeka, ledger, monkeypatch)
     monkeypatch.setattr(cc, "moby_game_for_url", broken)
     _main(monkeypatch, "--moby-url", URL, "--no-execute")
     assert ledger == []
+
+
+def test_new_moby_url_updates_every_bag_on_the_item(omeka, monkeypatch) -> None:
+    """An item with two bags: both ledger rows get the match and both bags get patched."""
+    set_to, patched = [], []
+    monkeypatch.setattr(cc, "_ledger_rows_by_omeka_item_id", lambda item_id, required=True: [
+        {"game_key": "right-game-01", "inventory_json": {}, "ingest_kind": "press_material"},
+        {"game_key": "right-game-current-01", "inventory_json": {}, "ingest_kind": "press_material"},
+    ])
+    monkeypatch.setattr(cc, "_set_ledger_moby_match", lambda key, game: set_to.append(key))
+    stub = type("W", (), {"patch_wasabi_bag": staticmethod(lambda **kw: patched.append(kw["ledger"]["game_key"]))})
+    monkeypatch.setattr(cc, "_patch_wasabi_module", lambda: stub)
+    _moby(monkeypatch, ["Right Dev"], ["Right Pub"])
+    _main(monkeypatch, "--moby-url", URL)
+    assert set_to == ["right-game-01", "right-game-current-01"]
+    assert patched == ["right-game-01", "right-game-current-01"]

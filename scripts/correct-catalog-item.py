@@ -83,7 +83,8 @@ def _split_names(value: str | None) -> list[str] | None:
     return parts or None
 
 
-def _ledger_row_by_omeka_item_id(item_id: int, *, required: bool = True) -> dict | None:
+def _ledger_rows_by_omeka_item_id(item_id: int, *, required: bool = True) -> list[dict]:
+    """Every ledger row (bag) on the item, oldest first. An item can hold several bags."""
     ingest_cfg = load_yaml(CONFIG_ROOT / "preservation/ingest.yaml")
     db_cfg = load_yaml(Path(ingest_cfg["database"]["config_file"]))["postgres"]
     conn = register_api.pg_connect(db_cfg)
@@ -95,15 +96,16 @@ def _ledger_row_by_omeka_item_id(item_id: int, *, required: bool = True) -> dict
                        title_slug, sort_letter, inventory_json, ingest_kind
                 FROM game_ingest
                 WHERE omeka_item_id = %s
+                ORDER BY id
                 """,
                 (item_id,),
             )
-            row = cur.fetchone()
+            rows = cur.fetchall()
     finally:
         conn.close()
-    if not row:
+    if not rows:
         if not required:
-            return None
+            return []
         raise SystemExit(f"No ledger row for omeka_item_id={item_id}")
     cols = [
         "game_key",
@@ -115,10 +117,7 @@ def _ledger_row_by_omeka_item_id(item_id: int, *, required: bool = True) -> dict
         "inventory_json",
         "ingest_kind",
     ]
-    out = dict(zip(cols, row))
-    if out["omeka_item_id"] is None:
-        raise SystemExit(f"Ledger row has no omeka_item_id: {out['game_key']!r}")
-    return out
+    return [dict(zip(cols, row)) for row in rows]
 
 
 def _public_moby_uri(item_body: dict) -> str | None:
@@ -453,7 +452,9 @@ def main() -> None:
 
     item_id = parse_omeka_item_id(args.omeka_ref)
     # Only removing a MobyGames match needs the ledger (press-kit text, match reset).
-    ledger = _ledger_row_by_omeka_item_id(item_id, required=args.clear_moby_url)
+    ledgers = _ledger_rows_by_omeka_item_id(item_id, required=args.clear_moby_url)
+    # The item's press-kit text comes from its oldest bag.
+    ledger = ledgers[0] if ledgers else None
 
     session, base, creds = _omeka_session()
     item_before = _fetch_item(session, base, creds, item_id)
@@ -497,17 +498,17 @@ def main() -> None:
         clear_donor=args.clear_donor,
     )
 
-    if moby_game is not None and ledger is not None:
-        _set_ledger_moby_match(str(ledger["game_key"]), moby_game)
-        print(json.dumps({"ledger_moby_match": {"game_key": ledger["game_key"],
+    for row in ledgers if moby_game is not None else []:
+        _set_ledger_moby_match(str(row["game_key"]), moby_game)
+        print(json.dumps({"ledger_moby_match": {"game_key": row["game_key"],
                                                 "moby_game_id": moby_game["moby_game_id"],
                                                 "moby_title": moby_game.get("moby_title")}}, indent=2))
 
-    if args.clear_moby_url and args.reset_ledger_moby:
-        _reset_ledger_moby_match(str(ledger["game_key"]))
+    for row in ledgers if args.clear_moby_url and args.reset_ledger_moby else []:
+        _reset_ledger_moby_match(str(row["game_key"]))
         print(
             json.dumps(
-                {"ledger_moby_reset": True, "game_key": ledger["game_key"]},
+                {"ledger_moby_reset": True, "game_key": row["game_key"]},
                 indent=2,
             )
         )
@@ -543,17 +544,19 @@ def main() -> None:
                     f"Catalog correction ({date.today().isoformat()}): "
                     f"former title “{former_title}”; reference {bag_moby}."
                 )
-            ingest_kind = str(ledger.get("ingest_kind") or "press_material").strip() or "press_material"
             patch_mod = _patch_wasabi_module()
-            patch_mod.patch_wasabi_bag(
-                ledger=ledger,
-                title=bag_title,
-                reference_uri=bag_moby,
-                former_title=former_title,
-                correction_summary=summary,
-                execute=args.execute,
-                ingest_kind=ingest_kind,
-            )
+            # Every bag on the item carries the item's catalog record: patch each one.
+            for row in ledgers:
+                ingest_kind = str(row.get("ingest_kind") or "press_material").strip() or "press_material"
+                patch_mod.patch_wasabi_bag(
+                    ledger=row,
+                    title=bag_title,
+                    reference_uri=bag_moby,
+                    former_title=former_title,
+                    correction_summary=summary,
+                    execute=args.execute,
+                    ingest_kind=ingest_kind,
+                )
 
 
 if __name__ == "__main__":

@@ -129,7 +129,12 @@ def parse_queue_args(qs: dict[str, list[str]]) -> tuple[str, int]:
     return moby, after
 
 
-_BASE = "status = 'complete' AND omeka_item_id = ANY(%s)"
+# An item can hold several bags (one ledger row each): queue each item once, through its oldest bag.
+_BASE = (
+    "status = 'complete' AND omeka_item_id = ANY(%s)"
+    " AND id = (SELECT min(f.id) FROM game_ingest f"
+    " WHERE f.omeka_item_id = game_ingest.omeka_item_id AND f.status = 'complete')"
+)
 
 
 def queue_counts(connect: ConnectFn, hidden: set[int]) -> dict[str, int]:

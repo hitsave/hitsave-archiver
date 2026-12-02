@@ -43,7 +43,8 @@ def _ledger_connect(register_api, ingest_cfg):
     return register_api.pg_connect(db_cfg)
 
 
-def _fetch_row(conn, *, game_key: str | None, omeka_item_id: int | None) -> tuple[str, int | None, int | None]:
+def _fetch_rows(conn, *, game_key: str | None, omeka_item_id: int | None) -> list[tuple[str, int | None, int | None]]:
+    """Ledger rows to quarantine: one bag by game_key, or every bag on an item (oldest first)."""
     with conn.cursor() as cur:
         if omeka_item_id is not None:
             cur.execute(
@@ -51,6 +52,7 @@ def _fetch_row(conn, *, game_key: str | None, omeka_item_id: int | None) -> tupl
                 SELECT game_key, omeka_item_id, omeka_media_id
                 FROM game_ingest
                 WHERE omeka_item_id = %s
+                ORDER BY id
                 """,
                 (omeka_item_id,),
             )
@@ -63,12 +65,19 @@ def _fetch_row(conn, *, game_key: str | None, omeka_item_id: int | None) -> tupl
                 """,
                 (game_key,),
             )
-        row = cur.fetchone()
-    if not row:
+        rows = cur.fetchall()
+    if not rows:
         if omeka_item_id is not None:
             raise SystemExit(f"No ledger row for omeka_item_id={omeka_item_id}")
         raise SystemExit(f"Unknown game_key: {game_key}")
-    return row[0], row[1], row[2]
+    return [(r[0], r[1], r[2]) for r in rows]
+
+
+def omeka_ids_to_hide(rows: list[tuple[str, int | None, int | None]]) -> list[tuple[str, int]]:
+    """Each item once, then each bag's package media once."""
+    items = list(dict.fromkeys(int(r[1]) for r in rows if r[1]))
+    media = list(dict.fromkeys(int(r[2]) for r in rows if r[2]))
+    return [("items", i) for i in items] + [("media", m) for m in media]
 
 
 def main() -> None:
@@ -119,60 +128,48 @@ def main() -> None:
 
     conn = _ledger_connect(register_api, ingest_cfg)
     try:
-        game_key, item_id, media_id = _fetch_row(
+        rows = _fetch_rows(
             conn,
             game_key=args.game_key,
             omeka_item_id=omeka_item_id,
         )
         with conn.cursor() as cur:
-            cur.execute(
-                """
-                UPDATE game_ingest
-                SET status = 'quarantine',
-                    block_reason = %s,
-                    error_message = %s,
-                    updated_at = NOW()
-                WHERE game_key = %s
-                """,
-                (args.reason, note, game_key),
-            )
+            for game_key, _, _ in rows:
+                cur.execute(
+                    """
+                    UPDATE game_ingest
+                    SET status = 'quarantine',
+                        block_reason = %s,
+                        error_message = %s,
+                        updated_at = NOW()
+                    WHERE game_key = %s
+                    """,
+                    (args.reason, note, game_key),
+                )
         conn.commit()
     finally:
         conn.close()
 
     hidden: list[int] = []
-    if item_id:
+    for resource, rid in omeka_ids_to_hide(rows):
         set_resource_public(
             session,
             base,
             creds,
-            "items",
-            int(item_id),
+            resource,
+            rid,
             is_public=False,
             api=register_api,
         )
-        hidden.append(int(item_id))
-    if media_id:
-        set_resource_public(
-            session,
-            base,
-            creds,
-            "media",
-            int(media_id),
-            is_public=False,
-            api=register_api,
-        )
-        hidden.append(int(media_id))
+        hidden.append(rid)
 
     print(
         json.dumps(
             {
-                "game_key": game_key,
+                "game_keys": [r[0] for r in rows],
                 "ledger_status": "quarantine",
                 "block_reason": args.reason,
                 "error_message": note,
-                "omeka_item_id": item_id,
-                "omeka_media_id": media_id,
                 "omeka_hidden_ids": hidden,
             },
             indent=2,
