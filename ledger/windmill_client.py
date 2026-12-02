@@ -134,7 +134,12 @@ def _format_job_result_body(body: Any) -> str:
     if body is None:
         return "(no output)"
     if isinstance(body, str):
-        return body.strip() or "(no output)"
+        text = body.strip()
+        try:
+            parsed = json.loads(text)  # a bash script's result: its last stdout line, often JSON
+        except ValueError:
+            return text or "(no output)"
+        return json.dumps(parsed, indent=2, ensure_ascii=False) if isinstance(parsed, (dict, list)) else text
     if isinstance(body, (dict, list)):
         return json.dumps(body, indent=2)
     return str(body)

@@ -26,7 +26,16 @@ Compose reads the private config from `HITSAVE_PRIVATE_CONFIG` (default: the sib
 
 Use `docker compose` for the ingest worker, omeka-catalog and CI fixtures. When the stack defines a runtime for a preservation script, run the script there, not with bare host Python.
 
-After you change `ingest-worker/` or submission security code, run:
+Run the unit tests in the ingest-worker image, as CI does (`.github/workflows/unit-tests.yml`). If you have no local image, run `docker compose -f docker-compose.yml -f docker-compose.ci.yml build ingest-worker` first and use the image it prints.
+
+```bash
+docker run --rm --entrypoint "" -v "$PWD:/repo:ro" -w /repo \
+  -e PYTHONPATH=/repo/scripts -e PYTHONDONTWRITEBYTECODE=1 \
+  hitsave-preservation-ingest-worker:latest \
+  sh -c "pip install -q pytest && pytest -p no:cacheprovider tests -q"
+```
+
+After you change `ingest-worker/` or submission security code, also run:
 
 ```bash
 CI=1 ./scripts/test-submission-security-fixtures.sh

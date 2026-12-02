@@ -237,8 +237,63 @@ def render_correct_review(
     return _shell(inner, status_config)
 
 
+def _diff_row(field: str, before: str, after: str, *, after_label: str = "After") -> str:
+    return (
+        f"<tr><th scope=\"row\">{FIELD_LABELS[field]}</th><td class=\"diff-before\" data-label=\"Before\">{_cell(before)}</td>"
+        f"<td class=\"diff-after\" data-label=\"{after_label}\">{_cell(after, removed=not after and bool(before))}</td></tr>"
+    )
+
+
+def _applied_html(
+    *, changes: list[Change], clear_moby: bool, before: dict[str, str], after: dict[str, str] | None
+) -> str:
+    """What changed in the catalog: re-read from Omeka when possible, else what the ledger sent."""
+    requested = {c.field: c.after for c in changes}
+    if clear_moby:
+        requested["moby_url"] = ""
+    if after is None:
+        rows = "".join(_diff_row(f, before.get(f, ""), v, after_label="Sent") for f, v in requested.items())
+        return (
+            '<p class="muted">Couldn\'t read the item back from Omeka, so these are the changes the ledger '
+            "sent, not a confirmed result. Open the item to check.</p>"
+            f'<div class="table-wrap"><table class="diff"><thead><tr><th>Field</th><th>Before</th><th>Sent</th></tr></thead>'
+            f"<tbody>{rows}</tbody></table></div>"
+        )
+    changed = changed_since(before, after)
+    missed = [f for f, v in requested.items() if changed_since({f: v}, {f: after.get(f, "")})]
+    parts = []
+    if changed:
+        rows = "".join(_diff_row(f, before.get(f, ""), after.get(f, ""), after_label="Now") for f in changed)
+        parts.append(
+            "<h3>What changed in the catalog</h3>"
+            f'<div class="table-wrap"><table class="diff"><thead><tr><th>Field</th><th>Before</th><th>Now</th></tr></thead>'
+            f"<tbody>{rows}</tbody></table></div>"
+        )
+    else:
+        parts.append("<p>Omeka shows no change to these fields.</p>")
+    if missed:
+        items = "".join(
+            f"<li>{FIELD_LABELS[f]}: you asked for {_cell(requested[f], removed=not requested[f])} "
+            f"but the catalog has {_cell(after.get(f, ''))}</li>"
+            for f in missed
+        )
+        parts.append(f'<div class="notice notice-fail" role="status"><p>Not applied:</p><ul>{items}</ul></div>')
+    return "".join(parts)
+
+
 def render_correct_result(
-    *, item_id: int, code: int, log: str, hint: dict[str, Any] | None, status_config: dict, return_to: str = ""
+    *,
+    item_id: int,
+    code: int,
+    log: str,
+    hint: dict[str, Any] | None,
+    status_config: dict,
+    return_to: str = "",
+    changes: list[Change] | None = None,
+    clear_moby: bool = False,
+    effects: list[str] | None = None,
+    before: dict[str, str] | None = None,
+    after: dict[str, str] | None = None,
 ) -> bytes:
     ok = code == 0
     back = (
@@ -246,11 +301,22 @@ def render_correct_result(
         if hint and hint.get("game_key")
         else '<a href="/">Back to the ledger</a>'
     )
+    output = f"<pre>{html.escape(log or '(no output)')}</pre>"
+    if ok:
+        applied = _applied_html(changes=changes or [], clear_moby=clear_moby, before=before or {}, after=after)
+        done = (
+            "<h3>Also done</h3><ul>" + "".join(f"<li>{html.escape(e)}</li>" for e in effects) + "</ul>"
+            if effects
+            else ""
+        )
+        body = f"{applied}{done}<details><summary>Script output</summary>{output}</details>"
+    else:
+        body = output
     inner = f"""<div class="panel">
 {_item_line(item_id, hint)}
 <div class="result {'ok' if ok else 'fail'}">
 <h2>{'Correction applied' if ok else 'Correction failed'}</h2>
-<pre>{html.escape(log or '(no output)')}</pre>
+{body}
 </div>
 <p class="actions-row">{back_link(return_to)} {back} <a href="/correct?omeka_ref={item_id}">Correct this item again</a></p>
 </div>"""
@@ -367,6 +433,12 @@ def correct_post(
     )
     audit(str(item_id))
     code, log = run(args)
+    after = None
+    if code == 0:
+        after_item = fetch_item(item_id)
+        after = current_values(after_item) if after_item is not None else None
     return render_correct_result(
-        item_id=item_id, code=code, log=log, hint=hint, status_config=status_config, return_to=values["return_to"]
+        item_id=item_id, code=code, log=log, hint=hint, status_config=status_config, return_to=values["return_to"],
+        changes=changes, clear_moby=clear_moby, effects=side_effects(changes, clear_moby=clear_moby, execute=execute),
+        before=fresh, after=after,
     )

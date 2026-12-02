@@ -347,12 +347,8 @@ def apply_omeka_corrections(
                 f"o:title PATCH failed ({title_patch.status_code}): {title_patch.text[:800]}"
             )
 
-    result = {
-        "omeka_item_id": item_id,
-        "patched_properties": sorted(updates.keys()),
-    }
-    print(json.dumps(result, indent=2))
-    return result
+    patched = sorted(updates) + (["o:title"] if title is not None else [])
+    return {"omeka_item_id": item_id, "patched_properties": patched}
 
 
 def main() -> None:
@@ -484,7 +480,7 @@ def main() -> None:
             clear_developer=clear_developer, clear_publisher=clear_publisher,
         )
 
-    apply_omeka_corrections(
+    summary = apply_omeka_corrections(
         item_id=item_id,
         title=title,
         moby_url=moby_url,
@@ -498,14 +494,28 @@ def main() -> None:
         clear_donor=args.clear_donor,
     )
 
+    print(json.dumps(summary, indent=2))
+    if developers is not None:
+        summary["developers"] = developers
+    if publishers is not None:
+        summary["publishers"] = publishers
+    if clear_developer:
+        summary["developers"] = []
+    if clear_publisher:
+        summary["publishers"] = []
+
     for row in ledgers if moby_game is not None else []:
         _set_ledger_moby_match(str(row["game_key"]), moby_game)
-        print(json.dumps({"ledger_moby_match": {"game_key": row["game_key"],
-                                                "moby_game_id": moby_game["moby_game_id"],
-                                                "moby_title": moby_game.get("moby_title")}}, indent=2))
+        match = {"game_key": row["game_key"], "moby_game_id": moby_game["moby_game_id"],
+                 "moby_title": moby_game.get("moby_title")}
+        summary.setdefault("ledger_moby_match", []).append(match)
+        print(json.dumps({"ledger_moby_match": match}, indent=2))
+    if moby_url is not None and moby_game is None:
+        summary["moby_lookup"] = "failed; developers, publishers and the ledger match left unchanged"
 
     for row in ledgers if args.clear_moby_url and args.reset_ledger_moby else []:
         _reset_ledger_moby_match(str(row["game_key"]))
+        summary.setdefault("ledger_moby_reset", []).append(row["game_key"])
         print(
             json.dumps(
                 {"ledger_moby_reset": True, "game_key": row["game_key"]},
@@ -513,50 +523,49 @@ def main() -> None:
             )
         )
 
+    summary["wasabi"] = _sync_bags(args, ledgers, item_before, title=title, moby_url=moby_url,
+                                   former_title=former_title)
+    # Windmill returns a bash script's last stdout line as the job result: keep this one line, last.
+    print(json.dumps(summary, ensure_ascii=False))
+
+
+def _sync_bags(args, ledgers: list[dict], item_before: dict, *, title, moby_url, former_title) -> list[dict] | str:
+    """Patch every bag on the item; return what happened, for the job result."""
+    if title is None and moby_url is None and not args.clear_moby_url:
+        return "not needed: title and MobyGames link unchanged"
+    if not ledgers:
+        reason = "skipped: no ledger row, so no package on Wasabi"
+        print(json.dumps({"wasabi_bag": reason}), file=sys.stderr)
+        return reason
     bag_title = title or _catalog_title(item_before)
+    bag_moby = "" if args.clear_moby_url else (moby_url or _public_moby_uri(item_before) or "")
+    if not bag_moby and not args.clear_moby_url:
+        reason = "skipped: no MobyGames or reference URI on the item; pass --moby-url to update the package"
+        print(json.dumps({"wasabi_bag": reason}), file=sys.stderr)
+        return reason
     if args.clear_moby_url:
-        bag_moby = ""
+        default = f"removed MobyGames catalog link; former title “{former_title}”."
     else:
-        bag_moby = moby_url or _public_moby_uri(item_before) or ""
-    if ledger is None and (title is not None or moby_url is not None):
-        print(json.dumps({"wasabi_bag": "skipped", "reason": "no ledger row: no package on Wasabi"}, indent=2),
-              file=sys.stderr)
-    elif title is not None or moby_url is not None or args.clear_moby_url:
-        if not bag_moby and not args.clear_moby_url:
-            print(
-                json.dumps(
-                    {
-                        "wasabi_bag": "skipped",
-                        "reason": "no Moby/reference URI on item; pass --moby-url to sync bag metadata",
-                    },
-                    indent=2,
-                ),
-                file=sys.stderr,
-            )
-        else:
-            if args.clear_moby_url:
-                summary = (args.correction_summary or "").strip() or (
-                    f"Catalog correction ({date.today().isoformat()}): "
-                    f"removed MobyGames catalog link; former title “{former_title}”."
-                )
-            else:
-                summary = (args.correction_summary or "").strip() or (
-                    f"Catalog correction ({date.today().isoformat()}): "
-                    f"former title “{former_title}”; reference {bag_moby}."
-                )
-            patch_mod = _patch_wasabi_module()
-            # Every bag on the item carries the item's catalog record: patch each one.
-            for row in ledgers:
-                ingest_kind = str(row.get("ingest_kind") or "press_material").strip() or "press_material"
-                patch_mod.patch_wasabi_bag(
-                    ledger=row,
-                    title=bag_title,
-                    reference_uri=bag_moby,
-                    former_title=former_title,
-                    correction_summary=summary,
-                    execute=args.execute,
-                    ingest_kind=ingest_kind,
-                )
+        default = f"former title “{former_title}”; reference {bag_moby}."
+    summary = (args.correction_summary or "").strip() or (
+        f"Catalog correction ({date.today().isoformat()}): {default}"
+    )
+    patch_mod = _patch_wasabi_module()
+    done = []
+    # Every bag on the item carries the item's catalog record: patch each one.
+    for row in ledgers:
+        ingest_kind = str(row.get("ingest_kind") or "press_material").strip() or "press_material"
+        patch_mod.patch_wasabi_bag(
+            ledger=row,
+            title=bag_title,
+            reference_uri=bag_moby,
+            former_title=former_title,
+            correction_summary=summary,
+            execute=args.execute,
+            ingest_kind=ingest_kind,
+        )
+        done.append({"game_key": row["game_key"], "status": "uploaded" if args.execute else "dry run"})
+    return done
 
 
 if __name__ == "__main__":
