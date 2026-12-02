@@ -69,6 +69,33 @@ def fetch_private_item_ids(
     max_pages: int = 50,
 ) -> set[int] | None:
     """Ids of every hidden (o:is_public = false) Omeka item, or None when Omeka can't be read."""
+    return _fetch_private_ids("items", {}, get=get, config_root=config_root, per_page=per_page, max_pages=max_pages)
+
+
+def fetch_private_package_media_ids(
+    *,
+    get: Callable | None = None,
+    config_root: Path | None = None,
+    per_page: int = 1000,
+    max_pages: int = 50,
+) -> set[int] | None:
+    """Ids of every hidden bag package media (renderer omeka_dip_package), or None when Omeka
+    can't be read. A hidden package on a public item is a new bag held for review."""
+    return _fetch_private_ids(
+        "media", {"renderer": "omeka_dip_package"},
+        get=get, config_root=config_root, per_page=per_page, max_pages=max_pages,
+    )
+
+
+def _fetch_private_ids(
+    resource: str,
+    extra: dict,
+    *,
+    get: Callable | None,
+    config_root: Path | None,
+    per_page: int,
+    max_pages: int,
+) -> set[int] | None:
     try:
         base, creds = _api_settings(config_root or _default_config_root())
         if get is None:
@@ -83,8 +110,9 @@ def fetch_private_item_ids(
                 "is_public": "0",
                 "per_page": per_page,
                 "page": page,
+                **extra,
             }
-            resp = get(f"{base}/items", params=params, headers={"Accept": "application/json"}, timeout=60)
+            resp = get(f"{base}/{resource}", params=params, headers={"Accept": "application/json"}, timeout=60)
             if resp.status_code != 200:
                 return None
             data = resp.json()

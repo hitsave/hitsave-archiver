@@ -93,6 +93,18 @@ def our_package_id(
     return None
 
 
+def new_bag_is_public(item_public: bool, others: Others) -> bool:
+    """Visibility for a bag attached to an existing item.
+
+    A bag on a private item stays private with it. A bag on a public item that already has
+    another bag is held private until someone reviews it in the ledger (Review > New packages);
+    publishing the item's first bag on its own would not need that, so it takes the item's
+    visibility as before.
+    """
+    media_ids, prefixes = others
+    return bool(item_public) and not (media_ids or prefixes)
+
+
 def flat_media_to_hide(media: list[dict], *, keep_media_id: int, dip_ingester: str) -> list[dict]:
     """Public media other than the bag (and any other package media) — the old flat files."""
     return [

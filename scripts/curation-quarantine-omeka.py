@@ -73,11 +73,33 @@ def _fetch_rows(conn, *, game_key: str | None, omeka_item_id: int | None) -> lis
     return [(r[0], r[1], r[2]) for r in rows]
 
 
-def omeka_ids_to_hide(rows: list[tuple[str, int | None, int | None]]) -> list[tuple[str, int]]:
-    """Each item once, then each bag's package media once."""
-    items = list(dict.fromkeys(int(r[1]) for r in rows if r[1]))
+def omeka_ids_to_hide(
+    rows: list[tuple[str, int | None, int | None]], *, keep_items: frozenset[int] = frozenset()
+) -> list[tuple[str, int]]:
+    """Each item once, then each bag's package media once.
+
+    Items in keep_items stay as they are: quarantining one bag of an item that still has other
+    complete bags hides only that bag's package (e.g. a rejected new bag held for review)."""
+    items = list(dict.fromkeys(int(r[1]) for r in rows if r[1] and int(r[1]) not in keep_items))
     media = list(dict.fromkeys(int(r[2]) for r in rows if r[2]))
     return [("items", i) for i in items] + [("media", m) for m in media]
+
+
+def _items_with_other_bags(conn, rows: list[tuple[str, int | None, int | None]]) -> frozenset[int]:
+    """Items that keep at least one complete bag outside these rows."""
+    keys = [r[0] for r in rows]
+    items = sorted({int(r[1]) for r in rows if r[1]})
+    if not items:
+        return frozenset()
+    with conn.cursor() as cur:
+        cur.execute(
+            """
+            SELECT DISTINCT omeka_item_id FROM game_ingest
+            WHERE omeka_item_id = ANY(%s) AND status = 'complete' AND NOT (game_key = ANY(%s))
+            """,
+            (items, keys),
+        )
+        return frozenset(int(r[0]) for r in cur.fetchall())
 
 
 def main() -> None:
@@ -133,6 +155,8 @@ def main() -> None:
             game_key=args.game_key,
             omeka_item_id=omeka_item_id,
         )
+        # By game_key: an item that keeps other complete bags stays as it is.
+        keep_items = _items_with_other_bags(conn, rows) if args.game_key else frozenset()
         with conn.cursor() as cur:
             for game_key, _, _ in rows:
                 cur.execute(
@@ -151,7 +175,7 @@ def main() -> None:
         conn.close()
 
     hidden: list[int] = []
-    for resource, rid in omeka_ids_to_hide(rows):
+    for resource, rid in omeka_ids_to_hide(rows, keep_items=keep_items):
         set_resource_public(
             session,
             base,

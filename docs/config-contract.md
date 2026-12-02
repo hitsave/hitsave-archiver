@@ -33,10 +33,12 @@ merges operator YAML with `ingest.yaml`. Operator YAML takes these keys:
 - `omeka_item_title`: the catalog title, used for package identity and in Omeka.
 - `attach_to_omeka_item`: an optional Omeka item id. Registration adds the bag to that existing
   item instead of creating one, and changes none of its values: no title, description, MobyGames
-  or rights updates, only the staff AIP URI. The bag gets the item's visibility, and registration
-  makes the item's public flat file media private without deleting them. Registration stops if
-  the item already has a bag that the ledger row didn't attach. Used for hand-catalogued press
-  kits such as `Representation_Copies/Completed/`.
+  or rights updates, only the staff AIP URI. Registration makes the item's public flat file media
+  private without deleting them. An item can hold several bags, one ledger row each; registration
+  stops if the item has a package that no ledger row owns. The new bag gets the item's visibility,
+  except on a public item that already has a bag: there the new bag is private, held for review in
+  the ledger (**Review → New packages**). Used for hand-catalogued press kits such as
+  `Representation_Copies/Completed/` and for second press kits from `Current/`.
 - `ingest_kind`: required on every game YAML, and on batch files for expand (see
   `ingest-kinds.yaml`).
 

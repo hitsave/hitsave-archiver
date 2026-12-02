@@ -237,6 +237,7 @@ def render_review_page(
     status_config: dict,
     admin_base: str,
     site_base: str,
+    tabs: str = "",
 ) -> bytes:
     rid = int(row["id"])
     item_id = int(row["omeka_item_id"])
@@ -271,7 +272,7 @@ def render_review_page(
             "so its current details aren't shown. Open it in the Omeka admin, or skip it and come back.</div>"
         )
     left = counts.get(moby, 0)
-    inner = f"""{_INTRO}
+    inner = f"""{tabs}{_INTRO}
 {_chips(counts, moby)}
 <div class="panel review-card">
 <p class="muted">{left} left in this view</p>
@@ -294,8 +295,8 @@ def render_review_page(
     return render_page_shell(title="Review hidden records", active="review", inner=inner, status_config=status_config)
 
 
-def render_review_empty(*, counts: dict[str, int], moby: str, status_config: dict) -> bytes:
-    inner = f"""{_INTRO}
+def render_review_empty(*, counts: dict[str, int], moby: str, status_config: dict, tabs: str = "") -> bytes:
+    inner = f"""{tabs}{_INTRO}
 {_chips(counts, moby)}
 <div class="panel"><p>Nothing left to review in this view.</p></div>"""
     return render_page_shell(title="Review hidden records", active="review", inner=inner, status_config=status_config)

@@ -260,6 +260,25 @@ has them now. **Omeka admin** opens the record there if you want to look at the 
 The list of hidden records is refreshed every few minutes, so records published or hidden in the
 Omeka admin show up (or drop out) shortly after.
 
+## Review new packages
+
+A record can hold more than one package, for example two press kits for the same game. When a new
+package is added to a record that is already public, the package stays hidden until someone checks
+it. **Review → New packages** lists these packages one at a time, oldest first. The record and its
+published packages stay on the public site meanwhile.
+
+Each entry shows the record's title, the new package (its folder, when it was added, its file count
+and size), and the packages already public on the record. **See this package in the Omeka admin**
+opens the new package there; the public page shows only published packages.
+
+- **Publish package and next** makes only this package public and shows the next one.
+- **Skip** leaves it hidden; skipped packages come round again.
+- **Reject this package…** asks why it doesn't belong, then quarantines only this package. The
+  record and its other packages stay as they are.
+
+Publishing or hiding the whole record (the item page's visibility button, or **Publish and next** on
+a hidden record) changes all its packages, including any new package still waiting here.
+
 ## Rights and access on a catalog record
 
 Every catalog record shows two fields that the archive fills in:
