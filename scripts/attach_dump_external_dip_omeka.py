@@ -19,7 +19,7 @@ sys.path.insert(0, str(SCRIPTS))
 
 from dip_mount_preflight import DipNotAvailableError, assert_bagit_external_dip_available  # noqa: E402
 from omeka_catalog_common import load_register_dip_omeka_api  # noqa: E402
-from omeka_dip_media import find_dip_media_id_on_item  # noqa: E402
+from omeka_dip_media import find_dip_media_id_on_item, other_bags_on_item  # noqa: E402
 from omeka_external_dip import attach_external_dip_media, resolve_bagit_external_dip  # noqa: E402
 from omeka_staff_metadata import (  # noqa: E402
     load_omeka_catalog_config,
@@ -128,6 +128,9 @@ def attach_dump_dip(game_key: str) -> dict:
     if is_public is None:
         is_public = bool(api_cfg["default_is_public"])
 
+    # The item may hold other bags (one ledger row each): patch only this bag's own package.
+    with pg_connect(db_cfg) as conn:
+        others = other_bags_on_item(conn, item_id, game_key)
     dip_media_id = find_dip_media_id_on_item(
         session,
         base,
@@ -135,6 +138,9 @@ def attach_dump_dip(game_key: str) -> dict:
         item_id,
         dip_ingester,
         api_url=api.api_url,
+        ledger_media_id=int(ledger_media_id) if ledger_media_id else None,
+        package_storage_prefix=package_storage_prefix,
+        others=others,
     )
     total_bytes = int(total_bytes) if total_bytes is not None else 0
     s3_uri = str(external_dip["s3_uri"])

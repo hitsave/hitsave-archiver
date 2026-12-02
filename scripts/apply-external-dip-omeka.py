@@ -18,7 +18,7 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 SCRIPTS = REPO_ROOT / "scripts"
 sys.path.insert(0, str(SCRIPTS))
 from ingest_kind import resolve_omeka_moby_profile  # noqa: E402
-from omeka_dip_media import find_dip_media_id_on_item, media_is_dip_package  # noqa: E402
+from omeka_dip_media import find_dip_media_id_on_item, media_is_dip_package, other_bags_on_item  # noqa: E402
 from moby_resolve import uses_moby_catalog_data  # noqa: E402
 from omeka_staff_metadata import (  # noqa: E402
     apply_item_aip_uri,
@@ -87,6 +87,19 @@ def patch_media_external_dip(
         f"Omeka API did not persist media.data.package_storage_prefix on media {media_id} "
         f"(expected {package_storage_prefix!r}); fix the Omeka module/API, then re-run."
     )
+
+
+def _other_bags(db_cfg: dict, item_id: int, game_key: str):
+    import psycopg
+
+    with psycopg.connect(
+        host=db_cfg["host"],
+        port=int(db_cfg.get("port", 5432)),
+        dbname=db_cfg["database"],
+        user=db_cfg["user"],
+        password=db_cfg["password"],
+    ) as conn:
+        return other_bags_on_item(conn, item_id, game_key)
 
 
 def ledger_omeka_moby_row(
@@ -177,6 +190,7 @@ def main() -> None:
         )
 
     dip_ingester = dip_cfg["dip_ingester"]
+    # The item may hold other bags (one ledger row each): find this bag's own package.
     dip_media_id = find_dip_media_id_on_item(
         session,
         base,
@@ -184,6 +198,9 @@ def main() -> None:
         item_id,
         dip_ingester,
         api_url=api.api_url,
+        ledger_media_id=media_id,
+        package_storage_prefix=package_storage_prefix,
+        others=_other_bags(db_cfg, item_id, args.game_key),
     )
     if dip_media_id is not None:
         media_id = dip_media_id

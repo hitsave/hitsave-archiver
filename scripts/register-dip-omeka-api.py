@@ -33,7 +33,7 @@ from press_material_description import press_material_description  # noqa: E402
 from donor_provenance import PROVENANCE, donor_names, merged_provenance  # noqa: E402
 from rights_access import apply_to_payload  # noqa: E402
 from normalize_display_title import catalog_item_title  # noqa: E402
-from omeka_dip_media import find_dip_media_id_on_item  # noqa: E402
+from omeka_dip_media import find_dip_media_id_on_item, other_bags_on_item  # noqa: E402
 import omeka_attach_existing as attach_existing  # noqa: E402
 from omeka_attach_existing import attach_item_id  # noqa: E402
 from omeka_staff_metadata import (  # noqa: E402
@@ -332,8 +332,15 @@ def _attach_to_existing_item(
     item_body = attach_existing.get_item(session, base, creds, item_id, api_url=api_url)
     item_public = bool(item_body.get("o:is_public"))
     media = attach_existing.item_media(session, base, creds, item_body, api_url=api_url)
-    package_id = attach_existing.existing_package_id(media, dip_ingester=dip_ingester)
-    already = attach_existing.check_existing_package(package_id, ledger_media_id, item_id)
+    package_id = attach_existing.our_package_id(
+        media,
+        dip_ingester=dip_ingester,
+        ledger_media_id=ledger_media_id,
+        package_storage_prefix=package_storage_prefix,
+        others=other_bags_on_item(conn, item_id, game_key),
+        item_id=item_id,
+    )
+    already = package_id is not None
     if already:
         media_id = int(package_id)
     else:
@@ -595,6 +602,9 @@ def _register(ctx: dict) -> None:
                 existing_item_id,
                 dip_ingester,
                 api_url=api_url,
+                ledger_media_id=int(row[1]) if row[1] else None,
+                package_storage_prefix=package_storage_prefix,
+                others=other_bags_on_item(conn, existing_item_id, game_key),
             )
         if row and existing_item_id and dip_media_id:
             if not row[1] or int(row[1]) != dip_media_id:
