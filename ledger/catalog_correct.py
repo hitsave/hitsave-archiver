@@ -52,6 +52,7 @@ def ledger_hint_for_omeka(connect, omeka_ref: str) -> dict[str, Any] | None:
         SELECT game_key, omeka_item_id, moby_title, status, aip_wasabi_prefix
         FROM game_ingest
         WHERE omeka_item_id = %s
+        ORDER BY id
         LIMIT 1
     """
     with connect() as conn:

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Set Omeka item + DIP media public or private (post-ingest curation)."""
+"""Set an Omeka item and all its bags' DIP media public or private (post-ingest curation)."""
 from __future__ import annotations
 
 import argparse
@@ -37,25 +37,41 @@ def parse_omeka_item_id(ref: str) -> int:
     )
 
 
-def _ledger_ids(register_api, ingest_cfg, omeka_item_id: int) -> tuple[str, int | None, int | None]:
+def _ledger_rows(register_api, ingest_cfg, omeka_item_id: int) -> list[tuple[str, int | None]]:
+    """(game_key, omeka_media_id) for every ledger row on the item, oldest first.
+
+    An item can hold several bags (one ledger row and one package media each).
+    """
     db_cfg = load_yaml(Path(ingest_cfg["database"]["config_file"]))["postgres"]
     conn = register_api.pg_connect(db_cfg)
     try:
         with conn.cursor() as cur:
             cur.execute(
                 """
-                SELECT game_key, omeka_item_id, omeka_media_id
+                SELECT game_key, omeka_media_id
                 FROM game_ingest
                 WHERE omeka_item_id = %s
+                ORDER BY id
                 """,
                 (omeka_item_id,),
             )
-            row = cur.fetchone()
+            rows = cur.fetchall()
     finally:
         conn.close()
-    if not row:
+    if not rows:
         raise SystemExit(f"No ledger row for omeka_item_id={omeka_item_id}")
-    return row[0], row[1], row[2]
+    return [(r[0], r[1]) for r in rows]
+
+
+def resources_to_update(item_id: int, rows: list[tuple[str, int | None]]) -> list[tuple[str, int]]:
+    """The item, then each bag's package media once."""
+    out = [("items", int(item_id))]
+    seen: set[int] = set()
+    for _, media_id in rows:
+        if media_id is not None and int(media_id) not in seen:
+            seen.add(int(media_id))
+            out.append(("media", int(media_id)))
+    return out
 
 
 def main() -> None:
@@ -81,33 +97,29 @@ def main() -> None:
     creds = load_yaml(cred_path)
     ingest_cfg = load_yaml(CONFIG_ROOT / "preservation/ingest.yaml")
 
-    game_key, ledger_item_id, media_id = _ledger_ids(register_api, ingest_cfg, item_id)
-    if ledger_item_id is None:
-        raise SystemExit(f"Ledger row {game_key!r} has no omeka_item_id")
+    rows = _ledger_rows(register_api, ingest_cfg, item_id)
 
     session = requests.Session()
     base = api_cfg["base_url"]
     updated: list[dict] = []
-    for resource, rid in (("items", int(ledger_item_id)), ("media", media_id)):
-        if rid is None:
-            continue
+    for resource, rid in resources_to_update(item_id, rows):
         set_resource_public(
             session,
             base,
             creds,
             resource,
-            int(rid),
+            rid,
             is_public=is_public,
             api=register_api,
         )
-        updated.append({"resource": resource, "id": int(rid), "o:is_public": is_public})
+        updated.append({"resource": resource, "id": rid, "o:is_public": is_public})
 
     print(
         json.dumps(
             {
-                "game_key": game_key,
-                "omeka_item_id": ledger_item_id,
-                "omeka_media_id": media_id,
+                "game_keys": [r[0] for r in rows],
+                "omeka_item_id": item_id,
+                "omeka_media_ids": [rid for res, rid in resources_to_update(item_id, rows) if res == "media"],
                 "is_public": is_public,
                 "updated": updated,
             },

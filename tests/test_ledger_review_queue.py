@@ -213,6 +213,7 @@ def test_queue_counts_by_moby_status() -> None:
     assert counts == {"ok": 3, "no_match": 2, "(none)": 1, "": 6}
     sql, args = conn.queries[0]
     assert "status = 'complete'" in sql and "omeka_item_id = ANY(%s)" in sql
+    assert "min(f.id)" in sql  # an item with several bags counts once
     assert sorted(args[0]) == [1, 2]
 
 

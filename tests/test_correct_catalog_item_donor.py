@@ -31,9 +31,9 @@ def omeka(monkeypatch):
 
     def no_ledger_row(item_id, required=True):
         calls["required"] = required
-        return None
+        return []
 
-    monkeypatch.setattr(cc, "_ledger_row_by_omeka_item_id", no_ledger_row)
+    monkeypatch.setattr(cc, "_ledger_rows_by_omeka_item_id", no_ledger_row)
     return calls
 
 
@@ -65,7 +65,7 @@ def test_title_change_without_ledger_row_skips_the_bag(omeka, monkeypatch, capsy
 
 
 def test_removing_moby_match_still_needs_the_ledger(omeka, monkeypatch) -> None:
-    monkeypatch.setattr(cc, "_ledger_row_by_omeka_item_id", lambda item_id, required=True: (_ for _ in ()).throw(
-        SystemExit("No ledger row")) if required else None)
+    monkeypatch.setattr(cc, "_ledger_rows_by_omeka_item_id", lambda item_id, required=True: (_ for _ in ()).throw(
+        SystemExit("No ledger row")) if required else [])
     with pytest.raises(SystemExit, match="No ledger row"):
         _main(monkeypatch, "--omeka-ref", "16396", "--clear-moby-url")
