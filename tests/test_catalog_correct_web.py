@@ -136,6 +136,68 @@ def test_apply_runs_windmill_with_only_the_changes() -> None:
     assert "/item?key=redump-psx-foo" in page
 
 
+def _applied(fakes, after_item, **edits):
+    """Apply edits; the Windmill fake leaves Omeka holding after_item."""
+    form = _hidden(_get({"omeka_ref": ["42"]}, fakes))
+    form.update({k: [v] for k, v in edits.items()})
+    review = _post(form, "review", fakes)
+
+    def run(args):
+        fakes.runs.append(args)
+        fakes.item = after_item
+        return 0, "{\n  \"omeka_item_id\": 42\n}"
+
+    fakes.run = run
+    return _post(_hidden(review), "apply", fakes)
+
+
+def _rows(page: str) -> dict[str, tuple[str, str]]:
+    table = page.split("What changed in the catalog", 1)[1].split("</table>", 1)[0]
+    out = {}
+    for label, before, after in re.findall(
+        r'<th scope="row">([^<]+)</th><td class="diff-before"[^>]*>(.*?)</td><td class="diff-after"[^>]*>(.*?)</td>',
+        table,
+    ):
+        out[label] = (html.unescape(re.sub(r"<[^>]+>", "", before)), html.unescape(re.sub(r"<[^>]+>", "", after)))
+    return out
+
+
+def test_result_shows_what_changed_read_back_from_omeka() -> None:
+    fakes = Fakes()
+    after = dict(ITEM, **{
+        "o:title": "Foo Deluxe",
+        "dcterms:title": [{"@value": "Foo Deluxe"}],
+        "dcterms:publisher": [{"@value": "Moby Pub"}],  # a side effect the form didn't ask for
+    })
+    page = _applied(fakes, after, title="Foo Deluxe")
+    assert _rows(page) == {"Title": ("Foo <Bar>", "Foo Deluxe"), "Publishers": ("Pub", "Moby Pub")}
+    assert "Not applied" not in page
+    assert "<details><summary>Script output</summary>" in page
+
+
+def test_result_flags_a_change_that_did_not_land() -> None:
+    fakes = Fakes()
+    page = _applied(fakes, ITEM, title="Foo Deluxe")
+    assert "Omeka shows no change" in page
+    assert "Not applied" in page and "Foo Deluxe" in page
+
+
+def test_result_falls_back_to_sent_changes_when_omeka_unreadable() -> None:
+    fakes = Fakes()
+    form = _hidden(_get({"omeka_ref": ["42"]}, fakes))
+    form["title"] = ["Foo Deluxe"]
+    review = _post(form, "review", fakes)
+
+    def run(args):
+        fakes.item = None
+        return 0, "}"
+
+    fakes.run = run
+    page = _post(_hidden(review), "apply", fakes)
+    assert "Couldn't read the item back from Omeka" in page
+    assert "Foo Deluxe" in page and "<th>Sent</th>" in page
+
+
 def test_clear_moby_reviews_and_applies() -> None:
     fakes = Fakes()
     form = _hidden(_get({"omeka_ref": ["42"]}, fakes))
