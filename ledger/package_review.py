@@ -151,6 +151,8 @@ def render_package_review_page(
     admin_media = html.escape(f"{admin_base}/media/{media_id}/show")
     admin_item = html.escape(f"{admin_base}/item/{item_id}/show")
     public = html.escape(ark_url(site_base, item_id))
+    # The correction's result page links back to this same package (the queue starts after rid - 1).
+    correct_href = "/correct?" + urlencode({"omeka_ref": str(item_id), "return_to": queue_href(rid - 1)})
     other_list = "".join(f"<li>{bag_line(o)}</li>" for o in others) or "<li class=\"muted\">none</li>"
     inner = f"""{_INTRO}
 {tab_links(left, active="packages")}
@@ -171,6 +173,7 @@ def render_package_review_page(
 <input type="hidden" name="after" value="{rid}">
 <button type="submit" data-busy="Publishing…" accesskey="p">Publish package and next</button>
 <a class="btn btn-secondary" href="{html.escape(queue_href(rid))}" accesskey="s">Skip</a>
+<a href="{html.escape(correct_href)}">Correct the record…</a>
 </form>
 <details class="reject">
 <summary class="link-danger">Reject this package…</summary>

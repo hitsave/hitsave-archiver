@@ -214,6 +214,9 @@ def test_page_actions_publish_skip_and_reject_one_package() -> None:
     assert 'name="game_key" value="a-hat-in-time-01a2370d"' in page
     assert 'name="note" required' in page
     assert 'href="/review/packages?after=47114"' in page  # skip
+    # Correcting the record comes back to this same package (the queue resumes after id - 1).
+    assert 'href="/correct?omeka_ref=' in page
+    assert "return_to=%2Freview%2Fpackages%3Fafter%3D47113" in html.unescape(page)
 
 
 def test_tabs_link_both_queues() -> None:

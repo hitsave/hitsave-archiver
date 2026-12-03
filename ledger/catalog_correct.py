@@ -232,7 +232,8 @@ def render_correct_review(
 <form method="post" action="/correct">
 {''.join(carried)}
 <div class="actions"><button type="submit" name="step" value="apply" data-busy="Running…">Apply correction</button>
-<button type="submit" name="step" value="edit" class="btn-secondary">Back to edit</button></div>
+<button type="submit" name="step" value="edit" class="btn-secondary">Back to edit</button>
+<a href="{html.escape(_cancel_href(values, hint))}">Cancel</a></div>
 </form></div>"""
     return _shell(inner, status_config)
 
@@ -241,6 +242,13 @@ def render_correct_result(
     *, item_id: int, code: int, log: str, hint: dict[str, Any] | None, status_config: dict, return_to: str = ""
 ) -> bytes:
     ok = code == 0
+    queue = local_or_empty(return_to) if local_or_empty(return_to).startswith("/review") else ""
+    # From the review queue, the way back to the same record comes first, as a button.
+    back_queue = (
+        f'<a class="btn" href="{html.escape(queue)}">Back to this record in the review queue</a>'
+        if queue
+        else back_link(return_to)
+    )
     back = (
         f'<a href="{html.escape(item_href(str(hint["game_key"])))}">Back to the item page</a>'
         if hint and hint.get("game_key")
@@ -252,7 +260,7 @@ def render_correct_result(
 <h2>{'Correction applied' if ok else 'Correction failed'}</h2>
 <pre>{html.escape(log or '(no output)')}</pre>
 </div>
-<p class="actions-row">{back_link(return_to)} {back} <a href="/correct?omeka_ref={item_id}">Correct this item again</a></p>
+<p class="actions-row">{back_queue} {back}<a href="/correct?omeka_ref={item_id}">Correct this item again</a></p>
 </div>"""
     return _shell(inner, status_config)
 

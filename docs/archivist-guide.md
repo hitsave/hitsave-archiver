@@ -254,8 +254,8 @@ with a Package column saying which package each file is in.
 - **Publish and next** puts the record on the public site and shows the next one. A green line
   confirms it; a red one says why it failed, and the same record stays on screen.
 - **Skip** leaves it hidden and moves on; skipped records come round again.
-- **Correct…** opens the correction form; when the correction is done, **Back to the review
-  queue** brings you back to the same record, now with the corrected details.
+- **Correct…** opens the correction form; when the correction is done, **Back to this record in
+  the review queue** brings you back to the same record, now with the corrected details.
 - **Quarantine…** takes it out of the archive (see
   [Quarantine a catalog record](#quarantine-a-catalog-record)); afterwards **Back to the review
   queue** continues with the next record.
@@ -277,6 +277,8 @@ published packages.
 
 - **Publish package and next** makes only this package public and shows the next one.
 - **Skip** leaves it hidden; skipped packages come round again.
+- **Correct the record…** opens the correction form for the item's metadata; afterwards **Back to
+  this record in the review queue** returns to the same package.
 - **Reject this package…** asks why it doesn't belong, then quarantines only this package. The
   record and its other packages stay as they are.
 
