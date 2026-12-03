@@ -40,15 +40,17 @@ NO_OTHERS: Others = (set(), set())
 
 
 def other_bags_on_item(conn, item_id: int, game_key: str) -> Others:
-    """Media ids and storage prefixes of the other complete ledger rows on this item.
+    """Media ids and storage prefixes of the other complete or quarantined ledger rows on this item.
 
     An item can hold several bags (press kits from more than one folder), one ledger row each.
+    A quarantined row still owns its package media (hidden, not deleted), so a new bag can
+    join the item beside it.
     """
     with conn.cursor() as cur:
         cur.execute(
             """
             SELECT omeka_media_id, package_storage_prefix FROM game_ingest
-            WHERE omeka_item_id = %s AND game_key <> %s AND status = 'complete'
+            WHERE omeka_item_id = %s AND game_key <> %s AND status IN ('complete', 'quarantine')
             """,
             (item_id, game_key),
         )

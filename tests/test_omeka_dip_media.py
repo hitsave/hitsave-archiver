@@ -7,7 +7,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
 
-from omeka_dip_media import media_is_dip_package, pick_dip_media_id  # noqa: E402
+from omeka_dip_media import media_is_dip_package, other_bags_on_item, pick_dip_media_id  # noqa: E402
 
 
 def test_dip_package_renderer() -> None:
@@ -81,3 +81,38 @@ def test_pick_never_takes_another_rows_package() -> None:
 def test_pick_ignores_disc_contents() -> None:
     assert _pick([_pkg(5, "disc-contents/x")], package_storage_prefix="disc-contents/x") is None
     assert _pick([_pkg(5, "disc-contents/x"), _pkg(7, "dumps/x")], ledger_media_id=5) == 7
+
+
+class _Cursor:
+    def __init__(self, rows: list[tuple]) -> None:
+        self.rows = rows
+        self.sql = ""
+
+    def __enter__(self) -> "_Cursor":
+        return self
+
+    def __exit__(self, *exc: object) -> None:
+        return None
+
+    def execute(self, sql: str, params: tuple) -> None:
+        self.sql = sql
+
+    def fetchall(self) -> list[tuple]:
+        return self.rows
+
+
+class _Conn:
+    def __init__(self, rows: list[tuple]) -> None:
+        self.cur = _Cursor(rows)
+
+    def cursor(self) -> _Cursor:
+        return self.cur
+
+
+def test_quarantined_rows_still_own_their_package() -> None:
+    # 2026-12-03, item 32814: a quarantined Representation_Copies bag kept its hidden media, and
+    # the Current bag for the same game stopped with "a bag that no ledger row owns".
+    conn = _Conn([(32815, "press-material/G/growlanser-heritage-of-war-01a1ff92/")])
+    media_ids, prefixes = other_bags_on_item(conn, 32814, "growlanser-heritage-of-war-01a23c78")
+    assert media_ids == {32815}
+    assert "status IN ('complete', 'quarantine')" in conn.cur.sql
