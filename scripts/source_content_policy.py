@@ -104,25 +104,19 @@ def _is_image_file(path: Path) -> bool:
 
 
 def scan_folder_for_hash_named_images(root: Path, rules: HashNamedImageRules) -> list[str]:
-    """Block when every image in the SIP uses opaque hash filenames (typical wallpaper scrape)."""
+    """Hash-named images in the SIP; one is enough to block it.
+
+    No press kit names a file with an MD5 hash: such names come from image-site scrapes, which
+    often mix in a few files with other names (bare numbers, for example)."""
     if not rules.enabled:
         return []
-    image_paths: list[Path] = []
     hash_hits: list[str] = []
     for path in sorted(root.rglob("*")):
         if not path.is_file() or path.name.startswith("."):
             continue
-        if not _is_image_file(path):
-            continue
-        rel = path.relative_to(root).as_posix()
-        image_paths.append(path)
-        if is_hash_named_image_filename(path.name):
-            hash_hits.append(rel)
-    if not hash_hits:
-        return []
-    if len(hash_hits) == len(image_paths):
-        return hash_hits
-    return []
+        if _is_image_file(path) and is_hash_named_image_filename(path.name):
+            hash_hits.append(path.relative_to(root).as_posix())
+    return hash_hits
 
 
 def scan_folder_for_booru(root: Path, rules: BooruFilenameRules) -> list[str]:

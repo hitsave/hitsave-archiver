@@ -6,6 +6,8 @@ import sys
 import tempfile
 from pathlib import Path
 
+import pytest
+
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
 
@@ -100,18 +102,32 @@ def test_hash_named_blocks_single_image_sip(tmp_path: Path) -> None:
         assert e.code == "hash_named_images"
 
 
-def test_hash_named_does_not_block_mixed_press_kit(tmp_path: Path) -> None:
+def test_one_hash_named_image_blocks_a_mixed_folder(tmp_path: Path) -> None:
+    # Owner rule (2026-12-02): no press kit has an MD5-named file, so one is enough.
     folder = tmp_path / "game"
     folder.mkdir()
     (folder / "8fa9e6b3c06dcf6e3bca8a0f821d6324.jpg").write_bytes(b"x")
     (folder / "fact_sheet.pdf").write_bytes(b"x")
-    (folder / "cover_art_final.jpg").write_bytes(b"x")
+    (folder / "50936.jpg").write_bytes(b"x")
     cfg = {
         "content_policy": {
             "enforce": True,
             "blockers": {"hash_named_images": {"enabled": True}},
         }
     }
+    with pytest.raises(ContentPolicyError) as exc:
+        check_source_content_policy(folder, cfg)
+    assert exc.value.code == "hash_named_images"
+    assert exc.value.matches == ["8fa9e6b3c06dcf6e3bca8a0f821d6324.jpg"]
+
+
+def test_press_kit_without_hash_names_passes(tmp_path: Path) -> None:
+    folder = tmp_path / "game"
+    folder.mkdir()
+    (folder / "fact_sheet.pdf").write_bytes(b"x")
+    (folder / "cover_art_final.jpg").write_bytes(b"x")
+    (folder / "0001.jpg").write_bytes(b"x")
+    cfg = {"content_policy": {"enforce": True, "blockers": {"hash_named_images": {"enabled": True}}}}
     check_source_content_policy(folder, cfg)
 
 
