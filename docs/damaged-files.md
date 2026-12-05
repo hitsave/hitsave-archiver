@@ -25,7 +25,8 @@ damaged copy in the payload, because it is what we received.
 The archive lists damaged files on its "Damaged files" page (`/s/start/page/damaged-files`). The
 page lists each damaged file of a public item with its name, folder, type, size and problem, and
 asks visitors with an intact copy to get in touch. A file is listed only if the public Omeka API,
-called without a key, returns its item.
+called without a key, returns both its item and its package. So a new package held for review on a
+public item stays off the page until someone publishes it.
 
 The Windmill job `f/hitsave/publish_damaged_files_page` rebuilds the page every 3 hours, at 15
 minutes past (UTC). An item published from the review queue appears on the page by the next run.

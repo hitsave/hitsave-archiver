@@ -21,18 +21,37 @@ from catalog_correct import (
     parse_omeka_item_id,
     run_correction,
 )
+from catalog_quarantine import SCRIPT as QUARANTINE_SCRIPT
 from catalog_quarantine import (
     needs_confirmation as needs_quarantine_confirmation,
     render_quarantine_page,
     run_quarantine,
     validate_and_argv as validate_quarantine_argv,
 )
+from package_review import (
+    REJECT_REASON,
+    bags_on_item,
+    held_count,
+    next_held,
+    other_bags,
+    parse_after,
+    queue_href as package_queue_href,
+    render_package_review_empty,
+    render_package_review_page,
+    render_package_review_unavailable,
+    tab_links as review_tab_links,
+)
 from catalog_visibility import run_visibility
 from publication import record_published
 from ledger_health import fetch_attention_rows, fetch_health_summary
 from intake_failures import load_failures, render_intake_failures
 from item_page import fetch_item, fetch_second_copy, render_item_not_found, render_item_page, row_links
-from omeka_status import fetch_item_is_public, fetch_item_json, fetch_private_item_ids
+from omeka_status import (
+    fetch_item_is_public,
+    fetch_item_json,
+    fetch_private_item_ids,
+    fetch_private_package_media_ids,
+)
 
 sys.path.insert(0, str(Path("/app/scripts")))
 from ledger_health_report import (  # noqa: E402
@@ -146,6 +165,41 @@ HIDDEN = HiddenItems(
     fetch_private_item_ids,
     spawn=lambda fn: threading.Thread(target=fn, daemon=True).start(),
 )
+# Hidden package media: on a public item, a new bag held for review (Review > New packages).
+HIDDEN_PACKAGES = HiddenItems(
+    fetch_private_package_media_ids,
+    spawn=lambda fn: threading.Thread(target=fn, daemon=True).start(),
+)
+
+
+def render_package_review(qs: dict[str, list[str]]) -> bytes:
+    """Review > New packages: the next new bag held for review on a public item."""
+    hidden_items, hidden_media = HIDDEN.ids(), HIDDEN_PACKAGES.ids()
+    if hidden_items is None or hidden_media is None:
+        return render_package_review_unavailable(
+            loading=HIDDEN.loading or HIDDEN_PACKAGES.loading, status_config=CONFIG
+        )
+    after = parse_after(qs)
+    row = next_held(connect, hidden_items, hidden_media, after=after)
+    if row is None:
+        return render_package_review_empty(status_config=CONFIG)
+    item = fetch_item_json(int(row["omeka_item_id"]))
+    return render_package_review_page(
+        row=row,
+        item=item,
+        others=other_bags(connect, int(row["omeka_item_id"]), int(row["id"])),
+        left=held_count(connect, hidden_items, hidden_media),
+        status_config=CONFIG,
+        admin_base=ADMIN,
+        site_base=SITE,
+    )
+
+
+def held_packages_count() -> int | None:
+    hidden_items, hidden_media = HIDDEN.ids(), HIDDEN_PACKAGES.ids()
+    if hidden_items is None or hidden_media is None:
+        return None
+    return held_count(connect, hidden_items, hidden_media)
 
 
 def render_review(qs: dict[str, list[str]]) -> bytes | str:
@@ -159,7 +213,10 @@ def render_review(qs: dict[str, list[str]]) -> bytes | str:
     counts = queue_counts(connect, hidden)
     row = next_in_queue(connect, hidden, moby=moby, after=after)
     if row is None:
-        return render_review_empty(counts=counts, moby=moby, status_config=CONFIG)
+        return render_review_empty(
+            counts=counts, moby=moby, status_config=CONFIG,
+            tabs=review_tab_links(held_packages_count(), active="records"),
+        )
     item = fetch_item_json(int(row["omeka_item_id"]))
     if item is not None and item.get("o:is_public") is True:
         # Published elsewhere since the hidden list was read: drop it and move on.
@@ -167,7 +224,9 @@ def render_review(qs: dict[str, list[str]]) -> bytes | str:
         params = {k: v for k, v in (("moby", moby), ("after", str(row["id"]))) if v}
         return "/review?" + urlencode(params)
     return render_review_page(
-        row=row, item=item, counts=counts, moby=moby, status_config=CONFIG, admin_base=ADMIN, site_base=SITE
+        row=row, item=item, counts=counts, moby=moby, status_config=CONFIG, admin_base=ADMIN, site_base=SITE,
+        tabs=review_tab_links(held_packages_count(), active="records"),
+        bags=bags_on_item(connect, int(row["omeka_item_id"])),
     )
 
 
@@ -630,6 +689,9 @@ class Handler(BaseHTTPRequestHandler):
                 )
             )
             return
+        if path == "/review/packages":
+            self._send_html(render_package_review(parse_qs(parsed.query)))
+            return
         if path == "/review":
             page = render_review(parse_qs(parsed.query))
             if isinstance(page, str):
@@ -772,6 +834,39 @@ class Handler(BaseHTTPRequestHandler):
             self.send_header("Location", with_notice("/disc-contents", kind, msg))
             self.end_headers()
             return
+        if path in ("/review/packages/publish", "/review/packages/reject"):
+            omeka_ref = (form.get("omeka_ref") or [""])[0].strip()
+            game_key = (form.get("game_key") or [""])[0].strip()
+            note = " ".join((form.get("note") or [""])[0].split())
+            after = parse_after(form)
+            publish = path.endswith("/publish")
+            if parse_omeka_item_id(omeka_ref) is None or not game_key:
+                code, output = 1, "Missing item or package."
+            elif publish:
+                code, output = run_visibility(omeka_ref, is_public=True, game_key=game_key)
+                audit("publish-package", user, omeka_ref=omeka_ref, game_key=game_key, exit=str(code))
+            elif not note:
+                code, output = 1, "Say why the package doesn't belong."
+            else:
+                code, output = run_quarantine(
+                    ["python", str(QUARANTINE_SCRIPT), "--game-key", game_key, "--reason", REJECT_REASON, note]
+                )
+                audit("reject-package", user, omeka_ref=omeka_ref, game_key=game_key, exit=str(code))
+            if code == 0:
+                HIDDEN_PACKAGES.refresh_now()
+                kind = "ok"
+                msg = f"Published the new package on item {omeka_ref}." if publish else f"Quarantined the package {game_key}."
+                nxt = after
+            else:
+                print(output, flush=True)
+                kind, msg = "fail", ("Couldn't publish the package." if publish else "Couldn't reject the package.") + (
+                    f" {output}" if output.startswith(("Missing", "Say why")) else " See the ledger log."
+                )
+                nxt = max(0, after - 1)  # show the same package again
+            self.send_response(303)
+            self.send_header("Location", with_notice(package_queue_href(nxt), kind, msg))
+            self.end_headers()
+            return
         if path == "/review/publish":
             omeka_ref = (form.get("omeka_ref") or [""])[0].strip()
             moby, after = parse_queue_args(form)
@@ -842,4 +937,6 @@ if __name__ == "__main__":
     # Reload every 5 minutes, inside the 10-minute ttl, so new hidden records reach /review without a
     # page load having to start the reload (and get the old list).
     threading.Thread(target=HIDDEN.run_refresher, args=(HIDDEN_REFRESH_S,), daemon=True).start()
+    HIDDEN_PACKAGES.warm()
+    threading.Thread(target=HIDDEN_PACKAGES.run_refresher, args=(HIDDEN_REFRESH_S,), daemon=True).start()
     server.serve_forever()

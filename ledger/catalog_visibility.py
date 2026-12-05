@@ -9,7 +9,8 @@ from catalog_correct import parse_omeka_item_id
 SCRIPT = Path("/app/scripts/set-omeka-visibility.py")
 
 
-def run_visibility(omeka_ref: str, *, is_public: bool) -> tuple[int, str]:
+def run_visibility(omeka_ref: str, *, is_public: bool, game_key: str | None = None) -> tuple[int, str]:
+    """Publish or hide an item and all its bags, or with game_key only that bag's package."""
     import os
 
     if parse_omeka_item_id(omeka_ref) is None:
@@ -20,8 +21,11 @@ def run_visibility(omeka_ref: str, *, is_public: bool) -> tuple[int, str]:
     env = os.environ.copy()
     env.setdefault("HITSAVE_CONFIG_ROOT", "/config")
     env.setdefault("PYTHONPATH", "/app/scripts")
+    cmd = ["python", str(SCRIPT), "--omeka-ref", omeka_ref.strip(), flag]
+    if game_key:
+        cmd += ["--game-key", game_key]
     proc = subprocess.run(
-        ["python", str(SCRIPT), "--omeka-ref", omeka_ref.strip(), flag],
+        cmd,
         capture_output=True,
         text=True,
         timeout=120,

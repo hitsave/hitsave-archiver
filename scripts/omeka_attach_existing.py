@@ -9,6 +9,7 @@ shown again).
 """
 from __future__ import annotations
 
+import time
 from typing import Any, Callable
 
 from omeka_dip_media import Others, media_is_dip_package, package_is_owned, pick_dip_media_id
@@ -91,6 +92,43 @@ def our_package_id(
             "not adding another until that is sorted out"
         )
     return None
+
+
+def package_on_item(
+    session: Any,
+    base: str,
+    creds: dict,
+    item_id: int,
+    media_id: int,
+    *,
+    api_url: ApiUrl,
+    tries: int = 3,
+    sleep: Callable[[float], None] = time.sleep,
+) -> bool:
+    """True once the item lists this package media. Retries a failed or stale read, so a brief
+    Omeka hiccup does not fail a registration that worked (item 28058, 2026-12-02)."""
+    for attempt in range(tries):
+        if attempt:
+            sleep(3 * attempt)
+        try:
+            resp = session.get(api_url(base, f"items/{item_id}", creds), headers=JSON_LD, timeout=120)
+        except Exception:  # noqa: BLE001 - network error: try again
+            continue
+        if resp.ok and any(int(m.get("o:id", 0)) == int(media_id) for m in resp.json().get("o:media") or []):
+            return True
+    return False
+
+
+def new_bag_is_public(item_public: bool, others: Others) -> bool:
+    """Visibility for a bag attached to an existing item.
+
+    A bag on a private item stays private with it. A bag on a public item that already has
+    another bag is held private until someone reviews it in the ledger (Review > New packages);
+    publishing the item's first bag on its own would not need that, so it takes the item's
+    visibility as before.
+    """
+    media_ids, prefixes = others
+    return bool(item_public) and not (media_ids or prefixes)
 
 
 def flat_media_to_hide(media: list[dict], *, keep_media_id: int, dip_ingester: str) -> list[dict]:

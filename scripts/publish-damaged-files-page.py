@@ -3,8 +3,9 @@
 
 Lists every payload file recorded as damaged (inventory_json files[].integrity.status ==
 "damaged", from build-bagit-package.py or check-integrity-wasabi.py) for items the public can
-see, so people can look for intact copies. An item is listed only if the public Omeka API
-(no key) returns it; private items never appear.
+see, so people can look for intact copies. A bag is listed only if the public Omeka API (no
+key) returns both its item and its package media; private items, and private packages (new bags
+held for review), never appear.
 
     publish-damaged-files-page.py --out DIR [--execute] [--site start] [--slug damaged-files]
 
@@ -35,8 +36,16 @@ DEFAULT_CONTACT = (
 )
 
 
-def damaged_entries(rows: list[dict], *, item_title: Callable[[int], str | None]) -> list[dict]:
-    """[{item_id, title, files: [...]}] for public items with damaged files, sorted by title."""
+def damaged_entries(
+    rows: list[dict],
+    *,
+    item_title: Callable[[int], str | None],
+    media_public: Callable[[int], bool] = lambda media_id: True,
+) -> list[dict]:
+    """[{item_id, title, files: [...]}] for public items with damaged files, sorted by title.
+
+    A bag whose package is still private (a new bag held for review on a public item) is left
+    out until the package is published."""
     items = []
     for row in rows:
         item_id = row.get("omeka_item_id")
@@ -45,6 +54,9 @@ def damaged_entries(rows: list[dict], *, item_title: Callable[[int], str | None]
             continue
         title = item_title(int(item_id))
         if not title:
+            continue
+        media_id = row.get("omeka_media_id")
+        if media_id and not media_public(int(media_id)):
             continue
         items.append({"item_id": int(item_id), "title": title, "files": files})
     items.sort(key=lambda i: (i["title"].lower(), i["item_id"]))
@@ -131,7 +143,7 @@ def main() -> None:
     with psycopg.connect(host=db["host"], port=int(db.get("port", 5432)), dbname=db["database"],
                          user=db["user"], password=db["password"]) as conn:
         cur = conn.execute(
-            "SELECT game_key, omeka_item_id, inventory_json FROM game_ingest "
+            "SELECT game_key, omeka_item_id, omeka_media_id, inventory_json FROM game_ingest "
             "WHERE status = 'complete' AND omeka_item_id IS NOT NULL "
             f"AND {DAMAGED_SQL} ORDER BY game_key"
         )
@@ -147,7 +159,14 @@ def main() -> None:
         r.raise_for_status()
         return str(r.json().get("o:title") or "") or None
 
-    items = damaged_entries(rows, item_title=item_title)
+    def media_public(media_id: int) -> bool:
+        r = public.get(f"{base}/media/{media_id}", timeout=60)
+        if r.status_code == 404:
+            return False
+        r.raise_for_status()
+        return True
+
+    items = damaged_entries(rows, item_title=item_title, media_public=media_public)
     page_html = render_html(items, updated=date.today().isoformat(), site_slug=args.site, contact_html=args.contact_html)
     args.out.mkdir(parents=True, exist_ok=True)
     (args.out / "damaged-files.html").write_text(page_html, encoding="utf-8")

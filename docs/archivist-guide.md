@@ -246,19 +246,44 @@ a **MobyGames match** is usually quickest to check; **ambiguous** and **no MobyG
 closer look.
 
 Each record shows its title, MobyGames link, developers, publishers and description as the catalog
-has them now. **Omeka admin** opens the record there if you want to look at the files.
+has them now. **Omeka admin** opens the record there if you want to look at the files. A record
+with more than one package lists them all (folder, date added, file count, size), because
+publishing makes every package public. Damaged files from all its packages show above the buttons,
+with a Package column saying which package each file is in.
 
 - **Publish and next** puts the record on the public site and shows the next one. A green line
   confirms it; a red one says why it failed, and the same record stays on screen.
 - **Skip** leaves it hidden and moves on; skipped records come round again.
-- **Correct…** opens the correction form; when the correction is done, **Back to the review
-  queue** brings you back to the same record, now with the corrected details.
+- **Correct…** opens the correction form; when the correction is done, **Back to this record in
+  the review queue** brings you back to the same record, now with the corrected details.
 - **Quarantine…** takes it out of the archive (see
   [Quarantine a catalog record](#quarantine-a-catalog-record)); afterwards **Back to the review
   queue** continues with the next record.
 
 The list of hidden records is refreshed every few minutes, so records published or hidden in the
 Omeka admin show up (or drop out) shortly after.
+
+## Review new packages
+
+A record can hold more than one package, for example two press kits for the same game. When a new
+package is added to a record that is already public, the package stays hidden until someone checks
+it. **Review → New packages** lists these packages one at a time, oldest first. The record and its
+published packages stay on the public site meanwhile.
+
+Each entry shows the record's title, the new package (its folder, when it was added, its file count
+and size), the packages already public on the record, and the new package's damaged files, if it has
+any. **See this package in the Omeka admin** opens the new package there; the public page shows only
+published packages.
+
+- **Publish package and next** makes only this package public and shows the next one.
+- **Skip** leaves it hidden; skipped packages come round again.
+- **Correct the record…** opens the correction form for the item's metadata; afterwards **Back to
+  this record in the review queue** returns to the same package.
+- **Reject this package…** asks why it doesn't belong, then quarantines only this package. The
+  record and its other packages stay as they are.
+
+Publishing or hiding the whole record (the item page's visibility button, or **Publish and next** on
+a hidden record) changes all its packages, including any new package still waiting here.
 
 ## Rights and access on a catalog record
 

@@ -8,7 +8,8 @@ from typing import Any, Callable
 from urllib.parse import urlencode
 
 from correct_review import FIELDS, current_values
-from damaged_panel import render_damaged_panel
+from damaged_panel import render_damaged_panel_bags
+from package_review import bag_folder, bag_line
 from formatting import ark_url, item_href, moby_badge, status_badge
 from site_ui import render_page_shell
 
@@ -228,6 +229,17 @@ def _moby_title_block(row: dict[str, Any], cur: dict[str, str], item_id: int, he
 </form>"""
 
 
+def _packages_block(bags: list[dict[str, Any]] | None) -> str:
+    """The record's packages, when it has more than one: publishing makes all of them public."""
+    if not bags or len(bags) < 2:
+        return ""
+    lines = "".join(f"<li>{bag_line(b)}</li>" for b in bags)
+    return (
+        f'<div class="review-packages"><p><strong>{len(bags)} packages</strong> on this record. '
+        f"Publishing makes all of them public.</p><ul class=\"plain\">{lines}</ul></div>"
+    )
+
+
 def render_review_page(
     *,
     row: dict[str, Any],
@@ -237,7 +249,10 @@ def render_review_page(
     status_config: dict,
     admin_base: str,
     site_base: str,
+    tabs: str = "",
+    bags: list[dict[str, Any]] | None = None,
 ) -> bytes:
+    """`bags`: every complete bag on the item (package_review.bags_on_item), oldest first."""
     rid = int(row["id"])
     item_id = int(row["omeka_item_id"])
     key = str(row.get("game_key") or "")
@@ -271,7 +286,7 @@ def render_review_page(
             "so its current details aren't shown. Open it in the Omeka admin, or skip it and come back.</div>"
         )
     left = counts.get(moby, 0)
-    inner = f"""{_INTRO}
+    inner = f"""{tabs}{_INTRO}
 {_chips(counts, moby)}
 <div class="panel review-card">
 <p class="muted">{left} left in this view</p>
@@ -280,7 +295,8 @@ def render_review_page(
  · Omeka item {item_id} · <a href="{public}" target="_blank" rel="noopener">Public page ↗</a>
  · <a href="{admin}" target="_blank" rel="noopener">Omeka admin ↗</a></p>
 {details}
-{render_damaged_panel(row, is_public=False)}
+{_packages_block(bags)}
+{render_damaged_panel_bags(bags or [row], is_public=False, labels=[bag_folder(b) for b in (bags or [row])])}
 <form method="post" action="/review/publish" class="actions review-actions">
 <input type="hidden" name="omeka_ref" value="{item_id}">
 <input type="hidden" name="moby" value="{html.escape(moby)}">
@@ -294,8 +310,8 @@ def render_review_page(
     return render_page_shell(title="Review hidden records", active="review", inner=inner, status_config=status_config)
 
 
-def render_review_empty(*, counts: dict[str, int], moby: str, status_config: dict) -> bytes:
-    inner = f"""{_INTRO}
+def render_review_empty(*, counts: dict[str, int], moby: str, status_config: dict, tabs: str = "") -> bytes:
+    inner = f"""{tabs}{_INTRO}
 {_chips(counts, moby)}
 <div class="panel"><p>Nothing left to review in this view.</p></div>"""
     return render_page_shell(title="Review hidden records", active="review", inner=inner, status_config=status_config)

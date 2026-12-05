@@ -74,6 +74,18 @@ def resources_to_update(item_id: int, rows: list[tuple[str, int | None]]) -> lis
     return out
 
 
+def bag_resources(rows: list[tuple[str, int | None]], game_key: str) -> list[tuple[str, int]]:
+    """Only this bag's package media (the item itself and other bags are left alone).
+
+    Used to publish a new bag held for review on an item that is already public."""
+    for key, media_id in rows:
+        if key == game_key:
+            if media_id is None:
+                raise SystemExit(f"{game_key}: the ledger has no Omeka media id for this bag")
+            return [("media", int(media_id))]
+    raise SystemExit(f"{game_key} is not a bag on this item")
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
@@ -84,6 +96,10 @@ def main() -> None:
     vis = parser.add_mutually_exclusive_group(required=True)
     vis.add_argument("--public", action="store_true", help="Show item and DIP media on the public site")
     vis.add_argument("--private", action="store_true", help="Hide item and DIP media from the public site")
+    parser.add_argument(
+        "--game-key",
+        help="Change only this bag's package media, not the item or its other bags",
+    )
     args = parser.parse_args()
 
     item_id = parse_omeka_item_id(args.omeka_ref)
@@ -98,11 +114,16 @@ def main() -> None:
     ingest_cfg = load_yaml(CONFIG_ROOT / "preservation/ingest.yaml")
 
     rows = _ledger_rows(register_api, ingest_cfg, item_id)
+    if args.game_key:
+        resources = bag_resources(rows, args.game_key)
+        rows = [r for r in rows if r[0] == args.game_key]
+    else:
+        resources = resources_to_update(item_id, rows)
 
     session = requests.Session()
     base = api_cfg["base_url"]
     updated: list[dict] = []
-    for resource, rid in resources_to_update(item_id, rows):
+    for resource, rid in resources:
         set_resource_public(
             session,
             base,
@@ -119,7 +140,7 @@ def main() -> None:
             {
                 "game_keys": [r[0] for r in rows],
                 "omeka_item_id": item_id,
-                "omeka_media_ids": [rid for res, rid in resources_to_update(item_id, rows) if res == "media"],
+                "omeka_media_ids": [rid for res, rid in resources if res == "media"],
                 "is_public": is_public,
                 "updated": updated,
             },

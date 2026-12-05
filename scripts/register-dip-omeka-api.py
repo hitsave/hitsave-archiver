@@ -332,15 +332,17 @@ def _attach_to_existing_item(
     item_body = attach_existing.get_item(session, base, creds, item_id, api_url=api_url)
     item_public = bool(item_body.get("o:is_public"))
     media = attach_existing.item_media(session, base, creds, item_body, api_url=api_url)
+    others = other_bags_on_item(conn, item_id, game_key)
     package_id = attach_existing.our_package_id(
         media,
         dip_ingester=dip_ingester,
         ledger_media_id=ledger_media_id,
         package_storage_prefix=package_storage_prefix,
-        others=other_bags_on_item(conn, item_id, game_key),
+        others=others,
         item_id=item_id,
     )
     already = package_id is not None
+    bag_public = attach_existing.new_bag_is_public(item_public, others)
     if already:
         media_id = int(package_id)
     else:
@@ -363,14 +365,14 @@ def _attach_to_existing_item(
             package_storage_prefix=str(external_dip["package_storage_prefix"]),
             dip_storage=str(external_dip["dip_storage"]),
             ingester=dip_ingester,
-            is_public=item_public,
+            is_public=bag_public,
             package_bytes=package_bytes,
             sha256="",
             api_url=api_url,
         )
     update_ledger(conn, game_key, item_id, media_id)
-    if not item_has_dip_package_media(session, base, creds, item_id, dip_ingester):
-        raise RuntimeError(f"Post-register verification failed for item {item_id} (no DIP package media)")
+    if not attach_existing.package_on_item(session, base, creds, item_id, media_id, api_url=api_url):
+        raise RuntimeError(f"Post-register verification failed for item {item_id} (package media {media_id} not on it)")
     hidden = []
     for body in attach_existing.flat_media_to_hide(media, keep_media_id=media_id, dip_ingester=dip_ingester):
         attach_existing.hide_media(session, base, creds, int(body["o:id"]), api_url=api_url)
@@ -392,6 +394,8 @@ def _attach_to_existing_item(
         "attached_to_existing_item": True,
         "already_attached": already,
         "item_is_public": item_public,
+        # New bag on a public item that already had one: private until reviewed in the ledger.
+        "held_for_review": item_public and not bag_public and not already,
         "flat_media_hidden": hidden,
         "package_storage_prefix": external_dip["package_storage_prefix"],
         "s3_uri": external_dip["s3_uri"],
