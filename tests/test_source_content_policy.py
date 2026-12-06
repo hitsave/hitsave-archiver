@@ -121,6 +121,40 @@ def test_one_hash_named_image_blocks_a_mixed_folder(tmp_path: Path) -> None:
     assert exc.value.matches == ["8fa9e6b3c06dcf6e3bca8a0f821d6324.jpg"]
 
 
+def test_hash_named_thumbnails_in_small_folder_pass(tmp_path: Path) -> None:
+    # Owner rule (2026-12-06): a Small/ folder holds thumbnails of the kit's images.
+    folder = tmp_path / "game"
+    (folder / "Screenshots").mkdir(parents=True)
+    (folder / "Screenshots" / "battle_01.png").write_bytes(b"x")
+    for small in (folder / "Small", folder / "Art" / "small"):
+        small.mkdir(parents=True)
+        (small / "8fa9e6b3c06dcf6e3bca8a0f821d6324.jpg").write_bytes(b"x")
+    cfg = {"content_policy": {"enforce": True, "blockers": {"hash_named_images": {"enabled": True}}}}
+    check_source_content_policy(folder, cfg)
+
+
+def test_hash_named_image_outside_small_still_blocks(tmp_path: Path) -> None:
+    folder = tmp_path / "game"
+    (folder / "Small").mkdir(parents=True)
+    (folder / "Small" / "8fa9e6b3c06dcf6e3bca8a0f821d6324.jpg").write_bytes(b"x")
+    (folder / "Wallpapers").mkdir()
+    (folder / "Wallpapers" / "0b61ad78d437a7bf64bb4bc2ed9f505e.gif").write_bytes(b"x")
+    cfg = {"content_policy": {"enforce": True, "blockers": {"hash_named_images": {"enabled": True}}}}
+    with pytest.raises(ContentPolicyError) as exc:
+        check_source_content_policy(folder, cfg)
+    assert exc.value.matches == ["Wallpapers/0b61ad78d437a7bf64bb4bc2ed9f505e.gif"]
+
+
+def test_folder_named_small_at_root_is_scanned(tmp_path: Path) -> None:
+    # Only folders inside the SIP count: a kit whose own folder is called "Small" is still checked.
+    folder = tmp_path / "Small"
+    folder.mkdir()
+    (folder / "8fa9e6b3c06dcf6e3bca8a0f821d6324.jpg").write_bytes(b"x")
+    cfg = {"content_policy": {"enforce": True, "blockers": {"hash_named_images": {"enabled": True}}}}
+    with pytest.raises(ContentPolicyError):
+        check_source_content_policy(folder, cfg)
+
+
 def test_press_kit_without_hash_names_passes(tmp_path: Path) -> None:
     folder = tmp_path / "game"
     folder.mkdir()
