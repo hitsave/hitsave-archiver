@@ -71,6 +71,42 @@ On the ledger, each complete package's page shows a line such as "Second copy: v
 2026-12-01 (AWS Glacier Deep Archive)", or "Second copy: none yet". The Health page counts the
 complete packages that have no up-to-date copy.
 
+## Omeka media
+
+A second job, `glacier_copy_omeka`, copies the files Omeka stores in the Wasabi bucket `omeka`.
+These are the scans and photos uploaded to items directly, not as packages. It copies two
+folders:
+
+- `original/`: every media file Omeka has an original for;
+- `asset/`: site images such as logos and banners.
+
+It skips the thumbnails (`large/`, `medium/`, `square/`), because Omeka rebuilds them from the
+originals. It also skips media of type `omeka_dip_package`: those point at a package, and the
+package job copies the package.
+
+Each file goes to `omeka/<folder>/<name>` in `hitsave-backup-glacier`, so
+`original/NP-001/IMG_3079.jpg` becomes `omeka/original/NP-001/IMG_3079.jpg`.
+
+The job differs from the package job in four ways:
+
+- **Omeka's API is the list of files**, not a bucket listing, so the job copies only files
+  Omeka uses (the bucket also holds `check/` and `import/` leftovers). The archiver's Wasabi key
+  can list and read `omeka` but not write to it. The job reports a missing or unreadable file
+  and goes on. Twenty in a row stop the run, because that means the key lost its access.
+- **Omeka's `o:sha256` replaces the bag manifest.** The job checks each original against it while
+  the file streams through, and uploads nothing for a damaged file. Assets have no SHA-256 in
+  Omeka; their copy stores the SHA-256 of the bytes read.
+- **A file is due when the copy lacks it or its size differs from Omeka's.** Omeka gives a
+  replaced file a new name, so it never changes a stored file in place. `verify_target: 'true'`
+  also compares each copy's stored SHA-256 (one HEAD request per file).
+- **Nothing is deleted, and nothing is written to the ledger.** Files that Omeka no longer lists
+  stay in the copy and are counted as `in_copy_not_in_omeka`. Each run prints a JSON summary
+  in its Windmill log. The run fails (exit 1) while any file is damaged or missing.
+
+The job runs at 07:30 UTC, after the package copy, and copies up to 5,000 files or 200 GB a run.
+On 2026-12-05 Omeka held 23,430 originals and 293 assets, about 100 GB. To get a file back, see
+[Restore Omeka media](restore-from-glacier.md#restore-omeka-media).
+
 ## Why nobody can delete the copy for a year
 
 The bucket keeps every version of every file, and locks each version for 365 days
@@ -101,6 +137,7 @@ AWS list prices for us-east-2, read on 2026-11-13. The TechSoup credits pay for 
 | Item | Cost |
 |------|------|
 | Storage, about 1.2 TB | $1.20 a month ($0.00099 per GB-month) |
+| Omeka media, about 100 GB and 23,723 files | $0.10 a month; the first copy about $1.20 in uploads |
 | Uploads | $0.05 per 1,000 files; the first full copy of 133,675 files cost about $7 |
 | Monthly check | about $0.05 a run |
 | Every version is billed for at least | 180 days |

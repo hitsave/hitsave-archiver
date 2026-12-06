@@ -1,0 +1,14 @@
+args:
+  execute: 'false'
+  max_files: '5000'
+  max_gb: '200'
+  verify_target: 'false'
+cron_version: v2
+email: admin@windmill.dev
+enabled: true
+is_flow: false
+no_flow_overlap: true
+schedule: 0 30 7 * * *
+script_path: f/hitsave/glacier_copy_omeka
+timezone: UTC
+ws_error_handler_muted: false

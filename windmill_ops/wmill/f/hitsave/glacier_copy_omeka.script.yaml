@@ -1,0 +1,34 @@
+summary: Copy Omeka originals and assets to Glacier Deep Archive
+description: >
+  Runs `scripts/glacier-copy-omeka.py`: copies every Omeka original file and
+
+  asset that the Glacier copy lacks, or whose size changed, from the Wasabi
+
+  bucket omeka to S3 Glacier Deep Archive under omeka/. Each original's SHA-256
+
+  is checked against Omeka while it streams through. Thumbnails are not copied.
+
+  With execute false it only lists what's due.
+lock: ''
+kind: script
+schema:
+  $schema: https://json-schema.org/draft/2020-12/schema
+  type: object
+  properties:
+    execute:
+      type: string
+      description: 'true: upload; false: only list what is due'
+      default: 'true'
+    max_files:
+      type: string
+      description: Max files copied per run
+      default: '5000'
+    max_gb:
+      type: string
+      description: Max GB read from Wasabi per run
+      default: '200'
+    verify_target:
+      type: string
+      description: 'true: also compare each copied file''s sha256 metadata (one HEAD per file)'
+      default: 'false'
+  required: []
