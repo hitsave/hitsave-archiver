@@ -16,7 +16,7 @@ container path `/archiver`.
 | `retry_catalog_registration` | 05:00, 17:00 | Reruns Omeka registration for bagged packages whose registration failed, up to 50 a run; fails while a package needs a person ([catalog-registration-retry.md](../docs/catalog-registration-retry.md)). |
 | `sync_catalog_snapshots` | 05:30 | Adds a dated copy of the catalog record to each bag whose Omeka record changed (`metadata/catalog/`); unchanged bags are only read ([preservation-packaging-standard.md](../docs/preservation-packaging-standard.md#catalog-record-copies)). |
 | `glacier_copy` | 06:15 | Copies new and changed packages from Wasabi to S3 Glacier Deep Archive, checking every SHA-256 on the way; up to 2,000 packages / 200 GB a night ([glacier-copy.md](../docs/glacier-copy.md)). Until the backlog is gone, each run also copies the next packages that have no copy yet. |
-| `glacier_copy_omeka` | 07:30 | Copies Omeka originals and assets from the Wasabi bucket `omeka` to Glacier Deep Archive, checking each original against Omeka's SHA-256; up to 5,000 files / 200 GB a run ([glacier-copy.md](../docs/glacier-copy.md#omeka-media)). Ships with `execute: 'false'`, so it only reports. |
+| `glacier_copy_omeka` | 07:30 | Copies Omeka originals and assets from the Wasabi bucket `omeka` to Glacier Deep Archive, checking each original against Omeka's SHA-256; up to 5,000 files / 200 GB a run ([glacier-copy.md](../docs/glacier-copy.md#omeka-media)). Copying since 2026-12-06; until the backlog is gone, each run copies the next 5,000 files. |
 | `glacier_copy_check` | 07:00 on the 1st | Checks every file of the Glacier copy against Wasabi's manifests with HEAD requests, without restores ([glacier-copy.md](../docs/glacier-copy.md)). |
 | `glacier_restore_worker` | Every 15 min | Moves each restore request from the ledger one step forward: checks Wasabi, restores only missing and corrupted files from Glacier, and writes them back after an admin approves ([restore-from-glacier.md](../docs/restore-from-glacier.md#restore-from-the-ledger)). |
 | `publish_damaged_files_page` | Every 3 h at :15 | Rebuilds the public "Damaged files" page from the ledger ([damaged-files.md](../docs/damaged-files.md)). |
@@ -43,7 +43,7 @@ verified 50 of 50 packages. For a read-only report, set `execute` to `'false'` i
 | `wasabi_fixity_check` | Scheduled Wasabi fixity (above). Run with `max_packages: 0` to only count what's due. |
 | `prune_local_working_copies` | Scheduled prune (above). Set `execute: 'false'` for a read-only report. |
 | `glacier_copy` | Scheduled Glacier copy (above). Set `execute: 'false'` to only list what's due. |
-| `glacier_copy_omeka` | Omeka media copy (above). Set `execute: 'true'` in its schedule to start copying. |
+| `glacier_copy_omeka` | Omeka media copy (above). Set `execute: 'false'` to only list what's due. |
 | `glacier_copy_check` | Monthly Glacier check (above). Set `record: 'false'` to only report. |
 | `glacier_restore_worker` | Restore requests from the ledger (above). Takes no arguments. |
 | `discord_digest` | Discord digest (above). Set `execute: 'false'` to only list what would be posted. |
