@@ -26,7 +26,7 @@ Compose reads the private config from `HITSAVE_PRIVATE_CONFIG` (default: the sib
 
 Use `docker compose` for the ingest worker, omeka-catalog and CI fixtures. When the stack defines a runtime for a preservation script, run the script there, not with bare host Python.
 
-Run the unit tests in the ingest-worker image, as CI does (`.github/workflows/unit-tests.yml`). If you have no local image, run `docker compose -f docker-compose.yml -f docker-compose.ci.yml build ingest-worker` first and use the image it prints.
+Run the unit tests in the ingest-worker image, as CI does (`.github/workflows/unit-tests.yml`). If you have no local image, run `docker compose -f docker-compose.yml -f docker-compose.ci.yml build ingest-worker` first and use the image it prints. Use this `docker run` form in worktrees too: `docker compose run ingest-worker` fails there with "env file config/preservation/generated.env not found", because worktrees lack the generated config.
 
 ```bash
 docker run --rm --entrypoint "" -v "$PWD:/repo:ro" -w /repo \
