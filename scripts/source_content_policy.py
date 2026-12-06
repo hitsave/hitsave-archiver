@@ -103,16 +103,28 @@ def _is_image_file(path: Path) -> bool:
     return path.suffix.lower() in _IMAGE_EXT
 
 
+# Folders of thumbnails that a press kit keeps next to its full-size images. Their files are often
+# hash-named, so they don't count (owner rule, 2026-12-06).
+THUMBNAIL_FOLDERS = frozenset({"small"})
+
+
+def _in_thumbnail_folder(rel: Path) -> bool:
+    return any(part.lower() in THUMBNAIL_FOLDERS for part in rel.parts[:-1])
+
+
 def scan_folder_for_hash_named_images(root: Path, rules: HashNamedImageRules) -> list[str]:
     """Hash-named images in the SIP; one is enough to block it.
 
     No press kit names a file with an MD5 hash: such names come from image-site scrapes, which
-    often mix in a few files with other names (bare numbers, for example)."""
+    often mix in a few files with other names (bare numbers, for example). Images inside a
+    thumbnail folder (``Small/``) are the exception: they are small copies of the kit's images."""
     if not rules.enabled:
         return []
     hash_hits: list[str] = []
     for path in sorted(root.rglob("*")):
         if not path.is_file() or path.name.startswith("."):
+            continue
+        if _in_thumbnail_folder(path.relative_to(root)):
             continue
         if _is_image_file(path) and is_hash_named_image_filename(path.name):
             hash_hits.append(path.relative_to(root).as_posix())
