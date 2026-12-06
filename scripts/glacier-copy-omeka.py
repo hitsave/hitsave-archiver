@@ -16,9 +16,9 @@ a damaged original is not uploaded. Assets have no SHA-256 in Omeka; their copy 
 of the bytes read. Nothing is ever deleted from the copy: files that Omeka no longer lists are
 only counted.
 
-The Wasabi key may read files in `omeka` without listing the bucket. Wasabi then answers
-AccessDenied, not 404, for a missing file, so a source error on one file is reported and the run
-goes on. Twenty source errors in a row, or any access error on AWS, stop the run (exit 2).
+A source error on one file (missing, or unreadable) is reported and the run goes on. Twenty
+source errors in a row mean the Wasabi key lost its access to `omeka`, and stop the run (exit 2),
+as does any access error on AWS.
 
 Report-only unless --execute. Exit 1 when any file is damaged, missing or failed.
 

@@ -89,10 +89,10 @@ Each file goes to `omeka/<folder>/<name>` in `hitsave-backup-glacier`, so
 
 The job differs from the package job in four ways:
 
-- **Omeka's API is the list of files**, not a bucket listing. The archiver's Wasabi key can read
-  files in `omeka` but can't list the bucket. A missing file then shows up as AccessDenied
-  instead of 404, so the job reports it and goes on. Twenty unreadable files in a row stop the
-  run, because that means the key lost its access.
+- **Omeka's API is the list of files**, not a bucket listing, so the job copies only files
+  Omeka uses (the bucket also holds `check/` and `import/` leftovers). The archiver's Wasabi key
+  can list and read `omeka` but not write to it. The job reports a missing or unreadable file
+  and goes on. Twenty in a row stop the run, because that means the key lost its access.
 - **Omeka's `o:sha256` replaces the bag manifest.** The job checks each original against it while
   the file streams through, and uploads nothing for a damaged file. Assets have no SHA-256 in
   Omeka; their copy stores the SHA-256 of the bytes read.
