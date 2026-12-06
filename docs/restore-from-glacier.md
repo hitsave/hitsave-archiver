@@ -256,6 +256,25 @@ step.
 Restore the ledger and Omeka from their own backups. If Omeka is lost too, each package's
 `metadata/catalog/` holds its catalog record.
 
+## Restore Omeka media
+
+The copy holds Omeka's originals under `omeka/original/` and its assets under `omeka/asset/`
+([Omeka media](glacier-copy.md#omeka-media)). The ledger doesn't know them, so use `--prefix`
+with the file's folder and `--file` with its name. Omeka's media page shows the name as the
+original's filename. For `original/NP-001/IMG_3079.jpg`, with `$R` from
+[Before you start](#before-you-start):
+
+```bash
+$R /app/scripts/glacier-restore.py request --prefix omeka/original/NP-001 --file IMG_3079.jpg
+# up to 48 hours later:
+$R /app/scripts/glacier-restore.py fetch --prefix omeka/original/NP-001 --file IMG_3079.jpg \
+  --to /output/restore/omeka-np-001
+```
+
+`fetch` checks each file's SHA-256 against the one Omeka recorded. To put the file back, upload
+it to the same key in the Wasabi bucket `omeka`. The archiver's key can only read that bucket,
+so use the AnyCloud key from Omeka's configuration on mario.
+
 ## Check that restores work
 
 Repeat a restore test once a year, as for the other backups. Restore at least one large disc package and one press kit, fetch them, and check them against their own manifests:
