@@ -1,4 +1,4 @@
-"""Quarantining one package of a record: the form asks which, and publishing leaves it hidden."""
+"""Quarantining some packages of a record: the form asks which, and publishing leaves them hidden."""
 from __future__ import annotations
 
 import datetime as dt
@@ -33,7 +33,9 @@ def _package(key: str, files: list[str], size: int) -> dict:
 
 FAN_ART = _package("battletoads-old", ["drawing <1>.jpg"], 182908)
 PRESS_KIT = _package("battletoads-new", ["Logo.png", "KeyArt.png", "Large.png", "Small.png"], 86542127)
+SCANS = _package("battletoads-scans", ["scan1.tif"], 5000)
 BOTH = [FAN_ART, PRESS_KIT]
+THREE = [FAN_ART, PRESS_KIT, SCANS]
 HINT = {"game_key": "battletoads-old", "omeka_item_id": 700, "moby_title": "Battletoads", "status": "complete"}
 
 
@@ -44,9 +46,9 @@ def _script_exists(monkeypatch, tmp_path) -> None:
     monkeypatch.setattr(cq, "SCRIPT", script)
 
 
-def _form(**over: str) -> dict[str, list[str]]:
-    form = {"omeka_ref": "700", "block_reason": "not_press_material", "note": "Fan art", **over}
-    return {k: [v] for k, v in form.items()}
+def _form(*ticked: str) -> dict[str, list[str]]:
+    form = {"omeka_ref": ["700"], "block_reason": ["not_press_material"], "note": ["Fan art"]}
+    return {**form, "package": list(ticked)} if ticked else form
 
 
 def _argv(form, packages):
@@ -56,18 +58,20 @@ def _argv(form, packages):
 
 # --- the form ----------------------------------------------------------------------------------
 
-def test_form_lists_the_packages_and_preselects_nothing() -> None:
+def test_form_lists_the_packages_and_ticks_nothing() -> None:
     page = cq.render_quarantine_page(form={"omeka_ref": ["700"]}, hint=HINT, packages=BOTH).decode()
-    assert page.count('type="radio" name="package"') == 3  # two packages and the whole record
-    assert "required checked" not in page
+    assert page.count('type="checkbox" name="package"') == 2
+    assert '" checked>' not in page
+    assert "tick all 2 packages" in page
     assert "1 file " in page and "4 files" in page
     assert "drawing &lt;1&gt;.jpg" in page and "Logo.png, KeyArt.png, Large.png, …" in page
 
 
-def test_form_keeps_the_choice_after_an_error() -> None:
-    page = cq.render_quarantine_page(form=_form(package="battletoads-old"), hint=HINT, packages=BOTH).decode()
-    assert page.count("required checked") == 1
-    assert 'value="battletoads-old" required checked' in page
+def test_form_keeps_the_ticks_after_an_error() -> None:
+    form = _form("battletoads-old", "battletoads-scans")
+    page = cq.render_quarantine_page(form=form, hint=HINT, packages=THREE).decode()
+    assert page.count('" checked>') == 2
+    assert 'value="battletoads-old" checked' in page and 'value="battletoads-scans" checked' in page
 
 
 def test_form_asks_nothing_extra_for_a_single_package() -> None:
@@ -86,30 +90,66 @@ def test_form_is_gone_after_a_successful_quarantine() -> None:
 
 def test_several_packages_need_a_choice() -> None:
     argv, errors = _argv(_form(), BOTH)
-    assert argv is None and "Choose which" in errors[0]
+    assert argv is None and "Tick the ones" in errors[0]
 
 
 def test_one_package_runs_by_game_key() -> None:
-    argv, errors = _argv(_form(package="battletoads-old"), BOTH)
+    argv, errors = _argv(_form("battletoads-old"), BOTH)
     assert not errors
-    assert argv[2:4] == ["--game-key", "battletoads-old"] and "--omeka-ref" not in argv
+    assert argv[2:4] == ["--game-key", "battletoads-old"] and argv[4] == "--reason"
 
 
-def test_whole_record_runs_by_item() -> None:
-    argv, errors = _argv(_form(package="all"), BOTH)
-    assert not errors and argv[2:4] == ["--omeka-ref", "700"]
+def test_several_packages_go_in_one_run() -> None:
+    argv, errors = _argv(_form("battletoads-scans", "battletoads-old"), THREE)
+    assert not errors
+    assert argv[2:6] == ["--game-key", "battletoads-old", "--game-key", "battletoads-scans"]
+    assert argv[6] == "--reason"
 
 
 def test_package_that_is_not_on_the_record_is_refused() -> None:
     for packages in (BOTH, [PRESS_KIT], []):
-        argv, errors = _argv(_form(package="other-game"), packages)
+        argv, errors = _argv(_form("other-game"), packages)
         assert argv is None and "isn't on this record" in errors[0]
+    argv, errors = _argv(_form("battletoads-old", "other-game"), BOTH)  # one good tick doesn't help
+    assert argv is None and "isn't on this record" in errors[0]
 
 
 def test_the_only_package_left_runs_by_game_key() -> None:
     # By item, the script would overwrite the reason on packages that are already quarantined.
     argv, errors = _argv(_form(), [PRESS_KIT])
     assert not errors and argv[2:4] == ["--game-key", "battletoads-new"]
+
+
+class _Conn:
+    """Answers _fetch_rows from {game_key: (item, media)}."""
+
+    def __init__(self, bags):
+        self.bags = bags
+
+    def cursor(self):
+        return self
+
+    def execute(self, sql, args):
+        self.rows = [(k, *self.bags[k]) for k in self.bags if k in args[0]]
+
+    def fetchall(self):
+        return self.rows
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *a):
+        return False
+
+
+def test_script_takes_several_packages_and_refuses_an_unknown_one() -> None:
+    q = _script("curation-quarantine-omeka")
+    conn = _Conn({"old": (700, 701), "new": (700, 905), "scans": (700, 906)})
+    rows = q._fetch_rows(conn, game_keys=["old", "scans"], omeka_item_id=None)
+    assert rows == [("old", 700, 701), ("scans", 700, 906)]
+    assert q.omeka_ids_to_hide(rows, keep_items=frozenset({700})) == [("media", 701), ("media", 906)]
+    with pytest.raises(SystemExit, match="Unknown game_key: gone"):
+        q._fetch_rows(conn, game_keys=["old", "gone"], omeka_item_id=None)
 
 
 # --- confirm -----------------------------------------------------------------------------------
@@ -119,7 +159,7 @@ def _confirm(form, packages) -> str:
 
 
 def test_confirm_names_only_the_chosen_package() -> None:
-    page = _confirm(_form(package="battletoads-new"), BOTH)
+    page = _confirm(_form("battletoads-new"), BOTH)
     assert "Quarantine this package?" in page
     assert 'name="package" value="battletoads-new"' in page
     assert "KeyArt.png" in page
@@ -127,9 +167,18 @@ def test_confirm_names_only_the_chosen_package() -> None:
     assert "The record and its other package stay as they are" in page
 
 
-def test_confirm_whole_record_lists_every_package() -> None:
-    page = _confirm(_form(package="all"), BOTH)
-    assert "Quarantine this record?" in page and 'name="package" value="all"' in page
+def test_confirm_several_packages() -> None:
+    page = _confirm(_form("battletoads-old", "battletoads-scans"), THREE)
+    assert "Quarantine these 2 packages?" in page and "Only these 2 packages disappear" in page
+    assert 'name="package" value="battletoads-old"' in page and 'name="package" value="battletoads-scans"' in page
+    assert "KeyArt.png" not in page
+    assert "The record and its other package stay as they are" in page
+
+
+def test_confirm_every_package_takes_the_whole_record() -> None:
+    page = _confirm(_form("battletoads-old", "battletoads-new"), BOTH)
+    assert "Quarantine this record?" in page and "The catalog record and its media disappear" in page
+    assert page.count('type="hidden" name="package"') == 2
     assert "drawing <1>.jpg" in page and "KeyArt.png" in page
 
 

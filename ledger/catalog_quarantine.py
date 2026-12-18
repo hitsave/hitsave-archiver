@@ -22,7 +22,6 @@ BLOCK_REASONS = (
     ("not_press_material", "not_press_material (not press-kit material)"),
 )
 
-ALL_PACKAGES = "all"  # the form's choice for the whole record
 FILES_SHOWN = 3
 
 
@@ -30,7 +29,7 @@ def _field(form: dict[str, list[str]], name: str) -> str:
     return (form.get(name) or [""])[0].strip()
 
 
-# --- which package ---------------------------------------------------------------------------
+# --- which packages --------------------------------------------------------------------------
 
 def packages_to_quarantine(connect: ConnectFn, omeka_ref: str) -> list[dict[str, Any]]:
     """The item's packages that aren't quarantined yet, oldest first."""
@@ -48,17 +47,21 @@ def packages_to_quarantine(connect: ConnectFn, omeka_ref: str) -> list[dict[str,
             return [dict(zip(cols, r)) for r in cur.fetchall()]
 
 
-def _package_choice(form: dict[str, list[str]], packages: list[dict[str, Any]]) -> tuple[str, str]:
-    """(what to quarantine, error): a package's game_key, ALL_PACKAGES, or "" when no package is left."""
-    choice = _field(form, "package")
+def _ticked(form: dict[str, list[str]]) -> set[str]:
+    return {v.strip() for v in form.get("package") or [] if v.strip()}
+
+
+def _package_choice(form: dict[str, list[str]], packages: list[dict[str, Any]]) -> tuple[list[str], str]:
+    """(game_keys to quarantine, error). No keys and no error: the record has no package left."""
+    ticked = _ticked(form)
     keys = [str(p["game_key"]) for p in packages]
-    if choice in keys or (choice == ALL_PACKAGES and keys):
-        return choice, ""
-    if choice and choice != ALL_PACKAGES:
-        return "", "That package isn't on this record, or is already quarantined. Choose again."
+    if ticked - set(keys):
+        return [], "A package you chose isn't on this record, or is already quarantined. Choose again."
+    if ticked:
+        return [k for k in keys if k in ticked], ""
     if len(keys) > 1:
-        return "", "This record has several packages. Choose which to quarantine."
-    return (keys[0] if keys else ""), ""
+        return [], "This record has several packages. Tick the ones to quarantine."
+    return keys, ""
 
 
 def _package_text(p: dict[str, Any]) -> str:
@@ -79,28 +82,29 @@ def _package_text(p: dict[str, Any]) -> str:
 
 
 def _package_options(form: dict[str, list[str]], packages: list[dict[str, Any]]) -> str:
-    """Radio buttons for a record with several packages. Nothing is preselected."""
+    """Checkboxes for a record with several packages. Nothing is ticked beforehand."""
     if len(packages) < 2:
         return ""
-    chosen = _field(form, "package")
-
-    def option(value: str, label: str) -> str:
-        checked = " checked" if value == chosen else ""
-        return (
-            f'<p><label><input type="radio" name="package" value="{html.escape(value)}" required{checked}> '
-            f"{label}</label></p>"
+    ticked = _ticked(form)
+    options = ""
+    for p in packages:
+        key = str(p["game_key"])
+        checked = " checked" if key in ticked else ""
+        options += (
+            f'<p><label><input type="checkbox" name="package" value="{html.escape(key)}"{checked}> '
+            f"{_package_text(p)}</label></p>"
         )
-
-    options = "".join(option(str(p["game_key"]), _package_text(p)) for p in packages)
-    options += option(ALL_PACKAGES, f"<strong>The whole record</strong>: all {len(packages)} packages")
-    return f"<fieldset><legend>What to quarantine (required)</legend>{options}</fieldset>"
+    return (
+        "<fieldset><legend>Packages to quarantine (required)</legend>"
+        f'{options}<p class="muted">To quarantine the whole record, tick all {len(packages)} packages.</p></fieldset>'
+    )
 
 
 # --- form ------------------------------------------------------------------------------------
 
 def validate_quarantine_form(
     form: dict[str, list[str]], *, is_post: bool, packages: list[dict[str, Any]] | None = None
-) -> tuple[dict[str, str], list[str]]:
+) -> tuple[dict[str, Any], list[str]]:
     errors: list[str] = []
     omeka_ref = _field(form, "omeka_ref")
     if not omeka_ref:
@@ -112,7 +116,7 @@ def validate_quarantine_form(
     note = _field(form, "note")
     if not note:
         errors.append("Curation note is required (why this is quarantined).")
-    package, package_error = _package_choice(form, packages or [])
+    game_keys, package_error = _package_choice(form, packages or [])
     if package_error:
         errors.append(package_error)
 
@@ -120,7 +124,7 @@ def validate_quarantine_form(
         "omeka_ref": omeka_ref,
         "block_reason": reason,
         "note": note,
-        "package": package,
+        "game_keys": game_keys,
     }
     return values, errors
 
@@ -135,8 +139,8 @@ def _render_confirm(
 ) -> str:
     reason = _field(form, "block_reason") or "curation_review"
     reason_label = dict(BLOCK_REASONS).get(reason, reason)
-    package, _ = _package_choice(form, packages)
-    chosen = [p for p in packages if package in (ALL_PACKAGES, str(p["game_key"]))]
+    game_keys, _ = _package_choice(form, packages)
+    chosen = [p for p in packages if str(p["game_key"]) in game_keys]
     kept = [p for p in packages if p not in chosen and p.get("status") == "complete"]
     if hint:
         key = str(hint.get("game_key") or "")
@@ -158,9 +162,11 @@ def _render_confirm(
         items = "".join(f"<li>{_package_text(p)}</li>" for p in chosen)
         listing = f'<p>This quarantines:</p><ul class="plain">{items}</ul>'
     if kept:
-        heading = "Quarantine this package?"
+        one = len(chosen) == 1
+        heading = "Quarantine this package?" if one else f"Quarantine these {len(chosen)} packages?"
+        only = "Only this package disappears" if one else f"Only these {len(chosen)} packages disappear"
         rest = "its other package stay" if len(kept) == 1 else f"its other {len(kept)} packages stay"
-        effect = f"Only this package disappears from the public site. The record and {rest} as they are."
+        effect = f"{only} from the public site. The record and {rest} as they are."
     else:
         heading = "Quarantine this record?"
         effect = "The catalog record and its media disappear from the public site."
@@ -169,7 +175,7 @@ def _render_confirm(
         for name in ("omeka_ref", "block_reason", "note")
     ) + f'<input type="hidden" name="return_to" value="{html.escape(local_or_empty(_field(form, "return_to")))}">'
     # Also for a record's only package: one added before the second POST must not be caught with it.
-    hidden += f'<input type="hidden" name="package" value="{html.escape(package)}">'
+    hidden += "".join(f'<input type="hidden" name="package" value="{html.escape(k)}">' for k in game_keys)
     cancel = local_or_empty(_field(form, "return_to")) or cancel
     return f"""<div class="panel panel-danger">
 <h2>{heading}</h2>
@@ -187,12 +193,11 @@ are. Only an admin can release something from quarantine.</p>
 </form></div>"""
 
 
-def build_argv(values: dict[str, str]) -> list[str]:
-    package = values.get("package") or ""
-    # By package, the script leaves the item as it is while the item has another complete package.
-    if package and package != ALL_PACKAGES:
-        target = ["--game-key", package]
-    else:
+def build_argv(values: dict[str, Any]) -> list[str]:
+    # By package, the script hides the item only when no other complete package is left on it. All
+    # packages go in one run, so it counts what is left after the whole choice.
+    target = [arg for key in values.get("game_keys") or [] for arg in ("--game-key", key)]
+    if not target:
         target = ["--omeka-ref", values["omeka_ref"]]
     return [
         "python",
@@ -206,7 +211,7 @@ def build_argv(values: dict[str, str]) -> list[str]:
 
 def validate_and_argv(
     form: dict[str, list[str]], *, is_post: bool, packages: list[dict[str, Any]] | None = None
-) -> tuple[list[str] | None, list[str], dict[str, str]]:
+) -> tuple[list[str] | None, list[str], dict[str, Any]]:
     values, errors = validate_quarantine_form(form, is_post=is_post, packages=packages)
     if errors:
         return None, errors, values
