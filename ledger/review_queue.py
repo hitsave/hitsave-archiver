@@ -130,6 +130,14 @@ def parse_queue_args(qs: dict[str, list[str]]) -> tuple[str, int]:
     return moby, after
 
 
+def parse_item(qs: dict[str, list[str]]) -> int:
+    """The Omeka item a link back to one record names, or 0."""
+    try:
+        return max(0, int((qs.get("item") or ["0"])[0]))
+    except ValueError:
+        return 0
+
+
 # An item can hold several bags (one ledger row each): queue each item once, through its oldest bag.
 _BASE = (
     "status = 'complete' AND omeka_item_id = ANY(%s)"
@@ -169,10 +177,31 @@ def next_in_queue(connect: ConnectFn, hidden: set[int], *, moby: str = "", after
     return None
 
 
+def row_to_review(
+    connect: ConnectFn, hidden: set[int], *, moby: str = "", after: int = 0, item: int = 0
+) -> dict[str, Any] | None:
+    """The named item's row while it is in the queue, else the next one in the view.
+
+    The item is looked up without the `moby` filter: correcting a record's MobyGames link changes its
+    match status, so the link back to it must still find it after it left that view."""
+    if item and item in hidden:
+        with connect() as conn:
+            with conn.cursor() as cur:
+                cur.execute(
+                    f"SELECT * FROM game_ingest WHERE {_BASE} AND omeka_item_id = %s LIMIT 1",
+                    (sorted(hidden), item),
+                )
+                row = cur.fetchone()
+                if row is not None:
+                    return dict(zip([d[0] for d in cur.description], row))
+    return next_in_queue(connect, hidden, moby=moby, after=after)
+
+
 # --- rendering -------------------------------------------------------------------------------
 
-def _queue_href(moby: str = "", after: int = 0) -> str:
-    params = {k: v for k, v in (("moby", moby), ("after", str(after) if after else "")) if v}
+def _queue_href(moby: str = "", after: int = 0, item: int = 0) -> str:
+    pairs = (("moby", moby), ("after", str(after) if after else ""), ("item", str(item) if item else ""))
+    params = {k: v for k, v in pairs if v}
     return "/review" + (f"?{urlencode(params)}" if params else "")
 
 
@@ -256,7 +285,7 @@ def render_review_page(
     rid = int(row["id"])
     item_id = int(row["omeka_item_id"])
     key = str(row.get("game_key") or "")
-    here = _queue_href(moby, rid - 1)  # come back to this record after correcting it
+    here = _queue_href(moby, rid - 1, item_id)  # come back to this record after correcting it
     back = urlencode({"omeka_ref": str(item_id), "return_to": here})
     admin = html.escape(f"{admin_base}/item/{item_id}/show")
     public = html.escape(ark_url(site_base, item_id))
