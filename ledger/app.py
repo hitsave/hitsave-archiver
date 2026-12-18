@@ -69,13 +69,14 @@ from disc_contents_review import recent as disc_contents_recent
 from disc_contents_review import render_disc_contents_page, run_decision
 from review_queue import (
     HiddenItems,
-    next_in_queue,
+    parse_item,
     parse_queue_args,
     queue_counts,
     render_review_empty,
     render_review_page,
     render_review_loading,
     render_review_unavailable,
+    row_to_review,
 )
 from site_ui import render_page_shell, set_current_notice, set_current_user
 from pagination import (
@@ -211,7 +212,7 @@ def render_review(qs: dict[str, list[str]]) -> bytes | str:
         return render_review_unavailable(status_config=CONFIG)
     moby, after = parse_queue_args(qs)
     counts = queue_counts(connect, hidden)
-    row = next_in_queue(connect, hidden, moby=moby, after=after)
+    row = row_to_review(connect, hidden, moby=moby, after=after, item=parse_item(qs))
     if row is None:
         return render_review_empty(
             counts=counts, moby=moby, status_config=CONFIG,

@@ -12,8 +12,10 @@ from omeka_status import fetch_private_item_ids  # noqa: E402
 from review_queue import (  # noqa: E402
     HiddenItems,
     next_in_queue,
+    parse_item,
     parse_queue_args,
     queue_counts,
+    row_to_review,
     render_review_empty,
     render_review_page,
     render_review_loading,
@@ -233,6 +235,58 @@ def test_next_in_queue_filters_and_wraps() -> None:
     assert next_in_queue(lambda: conn, set(), after=0) is None
 
 
+def _queue_answer(records):
+    """Answer the queue's SQL from `records`: {row id: (omeka item id, moby_status)}, all complete."""
+    def answer(sql, args):
+        args = list(args)
+        hidden = args.pop(0)
+        rows = [(rid, item, moby) for rid, (item, moby) in sorted(records.items()) if item in hidden]
+        if "omeka_item_id = %s" in sql:
+            item_id = args.pop(0)
+            rows = [r for r in rows if r[1] == item_id]
+        if "moby_status = %s" in sql:
+            moby = args.pop(0)
+            rows = [r for r in rows if r[2] == moby]
+        if "id > %s" in sql:
+            after = args.pop(0)
+            rows = [r for r in rows if r[0] > after]
+        return rows[:1], [("id",), ("omeka_item_id",), ("moby_status",)]
+
+    return answer
+
+
+def test_return_link_shows_the_corrected_record_after_it_left_the_ambiguous_view() -> None:
+    # Record 12 was ambiguous; the correction made it "ok". 20 is the next ambiguous record.
+    conn = _Conn(_queue_answer({12: (345, "ok"), 20: (400, "ambiguous")}))
+    row = row_to_review(lambda: conn, {345, 400}, moby="ambiguous", after=11, item=345)
+    assert row["id"] == 12
+
+
+def test_return_link_moves_on_when_the_record_left_the_queue() -> None:
+    conn = _Conn(_queue_answer({12: (345, "ok"), 20: (400, "ambiguous")}))
+    # Published: no longer hidden.
+    assert row_to_review(lambda: conn, {400}, moby="ambiguous", after=11, item=345)["id"] == 20
+    # Quarantined: still hidden, but it has no complete bag.
+    conn = _Conn(_queue_answer({20: (400, "ambiguous")}))
+    assert row_to_review(lambda: conn, {345, 400}, moby="ambiguous", after=11, item=345)["id"] == 20
+
+
+def test_queue_without_an_item_keeps_its_filter() -> None:
+    conn = _Conn(_queue_answer({12: (345, "ok"), 20: (400, "ambiguous")}))
+    assert row_to_review(lambda: conn, {345, 400}, moby="ambiguous", after=11, item=0)["id"] == 20
+
+
+def test_returned_record_still_continues_through_the_same_view() -> None:
+    page = _page(moby="ambiguous")  # ROW has moby_status "ok"
+    assert 'href="/review?moby=ambiguous&amp;after=12"' in page  # skip: next ambiguous, not this item again
+    assert 'name="moby" value="ambiguous"' in page
+
+
+def test_parse_item() -> None:
+    assert parse_item({"item": ["345"]}) == 345
+    assert parse_item({"item": ["x"]}) == parse_item({"item": ["-3"]}) == parse_item({}) == 0
+
+
 def test_parse_queue_args() -> None:
     assert parse_queue_args({"moby": ["ok"], "after": ["12"]}) == ("ok", 12)
     assert parse_queue_args({"moby": ["bogus"], "after": ["x"]}) == ("", 0)
@@ -278,7 +332,7 @@ def test_review_page_actions() -> None:
     assert 'href="/review?moby=ok&amp;after=12"' in page  # skip
     from urllib.parse import urlencode
 
-    query = urlencode({"omeka_ref": "345", "return_to": "/review?moby=ok&after=11"})  # comes back to this item
+    query = urlencode({"omeka_ref": "345", "return_to": "/review?moby=ok&after=11&item=345"})  # comes back to this item
     assert html.escape(f"/correct?{query}") in page
     assert html.escape(f"/quarantine?{query}") in page
 
@@ -359,7 +413,7 @@ def test_review_page_offers_the_moby_title_when_it_differs() -> None:
     assert form["description"] == form["orig_description"] == ["Line one.\nLine two."]
     assert form["developer"] == form["orig_developer"] == ["Dev A"]
     assert form["moby_url"] == form["orig_moby_url"] == ["https://www.mobygames.com/game/1/foo/"]
-    assert form["return_to"] == ["/review?moby=ok&after=11"]  # back to this record afterwards
+    assert form["return_to"] == ["/review?moby=ok&after=11&item=345"]  # back to this record afterwards
 
 
 def test_review_page_title_form_opens_a_check_with_only_the_title_changed() -> None:
