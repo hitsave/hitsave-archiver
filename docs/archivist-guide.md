@@ -47,7 +47,7 @@ A typical DVD dump takes about two hours from the end of its upload to a private
 ## Choose the inbox folder
 
 Google Drive and Wasabi have the same three inboxes. On Drive they're at the top of the HitSave
-shared drive; on Wasabi they're folders in the `hitsave-incoming` bucket.
+shared drive (in a folder called "Submissions to Omeka and Wasabi"); on Wasabi they're folders in the `hitsave-incoming` bucket.
 
 | Inbox | Put here | It must contain | The catalog title comes from |
 |---|---|---|---|
@@ -59,7 +59,7 @@ The archive can't verify files in `others`, because there's no sidecar to check 
 still scans them for viruses, records a checksum for every file, and rechecks the
 Wasabi copy regularly.
 
-Name each folder after what's in it, especially in `others`, where the folder name becomes the
+Name each folder after the name of the game, or use the original folder name if there is no game title. This is especially in `others`, where the folder name becomes the
 catalog title. You can still [fix a title](#fix-a-catalog-record) later.
 
 ## Add material from Google Drive
