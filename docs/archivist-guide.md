@@ -267,8 +267,9 @@ Omeka admin show up (or drop out) shortly after.
 
 A record can hold more than one package, for example two press kits for the same game. When a new
 package is added to a record that is already public, the package stays hidden until someone checks
-it. **Review → New packages** lists these packages one at a time, oldest first. The record and its
-published packages stay on the public site meanwhile.
+it. **Review → New packages** lists these packages one at a time, oldest first, along with packages
+an admin released from quarantine. The record and its published packages stay on the public site
+meanwhile.
 
 Each entry shows the record's title, the new package (its folder, when it was added, its file count
 and size), the packages already public on the record, and the new package's damaged files, if it has
@@ -343,8 +344,23 @@ The ledger status of each package you quarantine changes to `quarantine`, and th
 from the public site. The record and its other packages stay as they are. If you quarantine the
 whole record or its last package, the record disappears too.
 
-The files on Wasabi stay as they are. You can't release anything from quarantine in the ledger yet;
-ask an admin.
+The files on Wasabi stay as they are.
+
+### Release a package from quarantine
+
+Only an admin can release a package. If you aren't one, ask an admin to follow these steps:
+
+1. Open the quarantined package's item page. The `quarantine` status chip on the ledger's front page
+   lists them all.
+2. Click **Release from quarantine** and confirm.
+
+The package's status changes back to `complete`, and the ledger clears the quarantine reason and
+note. The package stays hidden from the public site until someone publishes it: a hidden record is
+back in **Review**, and a package on a public record is under **Review → New packages**. To release
+a whole record, release each of its packages.
+
+Packages that the archive blocked at intake, for a virus or for filenames against the content
+policy, have no release button, because the archive never stored them.
 
 ## What's in a package
 

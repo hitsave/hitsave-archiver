@@ -44,6 +44,7 @@ from package_review import (
 )
 from catalog_visibility import run_visibility
 from publication import record_published
+from release import handle_release
 from ledger_health import fetch_attention_rows, fetch_health_summary
 from intake_failures import load_failures, render_intake_failures
 from item_page import fetch_item, fetch_second_copy, render_item_not_found, render_item_page, row_links
@@ -114,7 +115,8 @@ _LOGS = CONFIG.get("logs") or {}
 GENERATED_DIR = Path((_LOGS.get("generated_dir") or "/archiver/.generated").strip())
 # Only behind oauth2-proxy (no published port): trust its X-Forwarded-Email / X-Forwarded-User.
 TRUST_FORWARDED_USER = bool(_server.get("trust_forwarded_user"))
-# Emails that may start, approve and cancel Glacier restores. Empty: nobody can.
+# Emails that may start, approve and cancel Glacier restores, and release packages from quarantine.
+# Empty: nobody can.
 RESTORE_ADMINS = {str(e).strip().lower() for e in ((CONFIG.get("restore") or {}).get("admins") or []) if str(e).strip()}
 
 
@@ -713,17 +715,17 @@ class Handler(BaseHTTPRequestHandler):
             is_public = fetch_item_is_public(int(item_id)) if item_id else None
             second_copy = fetch_second_copy(connect, int(row["id"])) if row.get("status") == "complete" else None
             restore_html = ""
+            is_admin = forwarded_user(self.headers).lower() in RESTORE_ADMINS
             if row.get("status") == "complete":
-                user = forwarded_user(self.headers)
                 restore_html = render_restore_panel(
                     RestoreStore(connect).panel_state(int(row["id"])), game_key=game_key,
-                    is_admin=user.lower() in RESTORE_ADMINS, has_copy=second_copy is not None,
+                    is_admin=is_admin, has_copy=second_copy is not None,
                     total_bytes=int(row.get("total_bytes") or 0),
                 )
             self._send_html(
                 render_item_page(
                     row, admin_base=ADMIN, site_base=SITE, is_public=is_public, status_config=CONFIG,
-                    second_copy=second_copy, restore_panel=restore_html,
+                    second_copy=second_copy, restore_panel=restore_html, is_admin=is_admin,
                 )
             )
             return
@@ -825,6 +827,25 @@ class Handler(BaseHTTPRequestHandler):
                     packages=packages,
                 ),
             )
+            return
+        if path == "/quarantine/release":
+            game_key = (form.get("game_key") or [""])[0].strip()
+            kind, msg, released = handle_release(
+                form,
+                is_admin=user.lower() in RESTORE_ADMINS,
+                connect=connect,
+                fetch_row=lambda key: fetch_item(connect, key),
+                fetch_is_public=fetch_item_is_public,
+                audit=lambda **fields: audit("release-quarantine", user, **fields),
+            )
+            if released is not None:
+                # Reach the review queues now, not at the next reload of the hidden lists.
+                if released["is_public"] is False:
+                    HIDDEN.mark_private(released["item_id"])
+                HIDDEN_PACKAGES.mark_private(released["media_id"])
+            self.send_response(303)
+            self.send_header("Location", with_notice(item_href(game_key) if game_key else "/", kind, msg))
+            self.end_headers()
             return
         if path == "/disc-contents/decide":
             game_key = (form.get("game_key") or [""])[0].strip()

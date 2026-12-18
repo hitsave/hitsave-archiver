@@ -18,11 +18,12 @@ from site_ui import render_page_shell
 ConnectFn = Callable[[], Any]
 REJECT_REASON = "package_rejected"
 
-# A held bag: complete, not its item's first bag, its item public, its package private.
+# A held bag: complete, its package private, its item public with another complete bag. It can be the
+# item's oldest bag, when that one was released from quarantine (release.py).
 _HELD = (
     "status = 'complete' AND omeka_media_id = ANY(%s) AND NOT (omeka_item_id = ANY(%s))"
-    " AND id <> (SELECT min(f.id) FROM game_ingest f"
-    " WHERE f.omeka_item_id = game_ingest.omeka_item_id AND f.status = 'complete')"
+    " AND omeka_item_id IN (SELECT f.omeka_item_id FROM game_ingest f"
+    " WHERE f.status = 'complete' GROUP BY f.omeka_item_id HAVING count(*) > 1)"
 )
 
 

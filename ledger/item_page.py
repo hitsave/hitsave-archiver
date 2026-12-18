@@ -9,6 +9,7 @@ from urllib.parse import urlencode
 
 from damaged_panel import render_damaged_panel
 from formatting import ark_url, fmt_ts, item_href, status_badge
+from release import release_html
 from site_ui import render_page_shell
 
 ConnectFn = Callable[[], Any]
@@ -91,7 +92,9 @@ def _visibility_form(item_id: int, game_key: str, *, make_public: bool) -> str:
     )
 
 
-def _catalog_panel(row: dict[str, Any], *, admin_base: str, site_base: str, is_public: bool | None) -> str:
+def _catalog_panel(
+    row: dict[str, Any], *, admin_base: str, site_base: str, is_public: bool | None, is_admin: bool
+) -> str:
     item_id = row.get("omeka_item_id")
     game_key = str(row.get("game_key") or "")
     status = str(row.get("status") or "")
@@ -117,11 +120,11 @@ def _catalog_panel(row: dict[str, Any], *, admin_base: str, site_base: str, is_p
     admin = html.escape(f"{admin_base}/item/{item_id}/show")
     public = html.escape(ark_url(site_base, item_id))
     if status == "quarantine":
-        # Publishing would undo the quarantine behind the ledger's back; releasing is an admin job.
+        # No Publish button here: an admin releases the package first, then someone reviews it.
         forms = ""
         quarantine = (
-            f'<p>Quarantined: <code>{html.escape(str(row.get("block_reason") or "no reason recorded"))}</code>. '
-            "To release it, ask an admin.</p>"
+            f'<p>Quarantined: <code>{html.escape(str(row.get("block_reason") or "no reason recorded"))}</code>.</p>'
+            + release_html(row, is_admin=is_admin)
         )
     else:
         quarantine = f'<a class="link-danger" href="/quarantine?{ref}">Quarantine…</a>'
@@ -198,6 +201,7 @@ def render_item_page(
     status_config: dict,
     second_copy: dict[str, Any] | None = None,
     restore_panel: str = "",
+    is_admin: bool = False,
 ) -> bytes:
     game_key = str(row.get("game_key") or "")
     copy_line = (f'<p class="muted">{html.escape(second_copy_line(second_copy))}</p>'
@@ -206,7 +210,7 @@ def render_item_page(
     inner = f"""<p><code>{html.escape(game_key)}</code> · {status_badge(row.get("status"))}
  · updated {html.escape(fmt_ts(row.get("updated_at")))}</p>
 {copy_line}
-{_catalog_panel(row, admin_base=admin_base, site_base=site_base, is_public=is_public)}
+{_catalog_panel(row, admin_base=admin_base, site_base=site_base, is_public=is_public, is_admin=is_admin)}
 {_problems_panel(row)}
 {render_damaged_panel(row, is_public=is_public)}
 {restore_panel}

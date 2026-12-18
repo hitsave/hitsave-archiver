@@ -33,6 +33,7 @@ ops:
 
 # Glacier restores (docs/restore-from-glacier.md). Only these signed-in emails can start, approve
 # and cancel a restore, or close a problem report. Anyone signed in can report a problem.
-# Empty: nobody can start a restore.
+# The same people can release a package from quarantine on its item page.
+# Empty: nobody can do either.
 restore:
   admins: []

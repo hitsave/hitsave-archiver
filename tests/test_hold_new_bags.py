@@ -145,12 +145,13 @@ class _Conn:
         return False
 
 
-def test_held_bags_are_private_packages_on_public_items_not_first_bags() -> None:
+def test_held_bags_are_private_packages_on_public_items_with_another_bag() -> None:
     conn = _Conn(lambda sql, args: ([(2,)], [("count",)]))
     assert held_count(lambda: conn, {100}, {905, 906}) == 2
     sql, args = conn.queries[0]
     assert "omeka_media_id = ANY(%s)" in sql and "NOT (omeka_item_id = ANY(%s))" in sql
-    assert "id <> (SELECT min(f.id)" in sql  # an item's first bag is reviewed with the item
+    assert "HAVING count(*) > 1" in sql  # an item's only bag is reviewed with the item
+    assert "min(f.id)" not in sql  # the oldest bag counts too: it may come back from quarantine
     assert args == ([905, 906], [100])
     assert held_count(lambda: conn, {100}, set()) == 0
 
