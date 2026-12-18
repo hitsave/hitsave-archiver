@@ -37,8 +37,8 @@ def parse_omeka_item_id(ref: str) -> int:
     )
 
 
-def _ledger_rows(register_api, ingest_cfg, omeka_item_id: int) -> list[tuple[str, int | None]]:
-    """(game_key, omeka_media_id) for every ledger row on the item, oldest first.
+def _ledger_rows(register_api, ingest_cfg, omeka_item_id: int) -> list[tuple[str, int | None, str]]:
+    """(game_key, omeka_media_id, status) for every ledger row on the item, oldest first.
 
     An item can hold several bags (one ledger row and one package media each).
     """
@@ -48,7 +48,7 @@ def _ledger_rows(register_api, ingest_cfg, omeka_item_id: int) -> list[tuple[str
         with conn.cursor() as cur:
             cur.execute(
                 """
-                SELECT game_key, omeka_media_id
+                SELECT game_key, omeka_media_id, status
                 FROM game_ingest
                 WHERE omeka_item_id = %s
                 ORDER BY id
@@ -60,7 +60,24 @@ def _ledger_rows(register_api, ingest_cfg, omeka_item_id: int) -> list[tuple[str
         conn.close()
     if not rows:
         raise SystemExit(f"No ledger row for omeka_item_id={omeka_item_id}")
-    return [(r[0], r[1]) for r in rows]
+    return [(r[0], r[1], str(r[2] or "")) for r in rows]
+
+
+def bags_to_change(
+    rows: list[tuple[str, int | None, str]], *, is_public: bool, game_key: str | None = None
+) -> list[tuple[str, int | None]]:
+    """(game_key, omeka_media_id) of the bags this change may touch.
+
+    Publishing never includes a quarantined bag: an item can hold one next to a good bag.
+    Hiding includes every bag."""
+    if not is_public:
+        return [(key, media_id) for key, media_id, _ in rows]
+    if game_key and any(key == game_key and status == "quarantine" for key, _, status in rows):
+        raise SystemExit(f"{game_key} is quarantined, so it can't be published")
+    bags = [(key, media_id) for key, media_id, status in rows if status != "quarantine"]
+    if not bags:
+        raise SystemExit("Every package on this item is quarantined, so it can't be published")
+    return bags
 
 
 def resources_to_update(item_id: int, rows: list[tuple[str, int | None]]) -> list[tuple[str, int]]:
@@ -113,7 +130,9 @@ def main() -> None:
     creds = load_yaml(cred_path)
     ingest_cfg = load_yaml(CONFIG_ROOT / "preservation/ingest.yaml")
 
-    rows = _ledger_rows(register_api, ingest_cfg, item_id)
+    rows = bags_to_change(
+        _ledger_rows(register_api, ingest_cfg, item_id), is_public=is_public, game_key=args.game_key
+    )
     if args.game_key:
         resources = bag_resources(rows, args.game_key)
         rows = [r for r in rows if r[0] == args.game_key]

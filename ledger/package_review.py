@@ -90,7 +90,7 @@ _INTRO = (
 )
 
 
-def _size(n: Any) -> str:
+def bag_size(n: Any) -> str:
     try:
         b = int(n or 0)
     except (TypeError, ValueError):
@@ -107,15 +107,15 @@ def bag_folder(row: dict[str, Any]) -> str:
     return path.rsplit("/", 1)[-1] if path else "—"
 
 
-def _date(value: Any) -> str:
+def bag_date(value: Any) -> str:
     return value.strftime("%-d %b %Y") if hasattr(value, "strftime") else str(value or "—")
 
 
 def bag_line(row: dict[str, Any]) -> str:
     return (
         f'<a href="{html.escape(item_href(str(row.get("game_key") or "")))}">{html.escape(bag_folder(row))}</a>'
-        f" · added {html.escape(_date(row.get('created_at')))}"
-        f" · {int(row.get('file_count') or 0):,} files · {html.escape(_size(row.get('total_bytes')))}"
+        f" · added {html.escape(bag_date(row.get('created_at')))}"
+        f" · {int(row.get('file_count') or 0):,} files · {html.escape(bag_size(row.get('total_bytes')))}"
     )
 
 
