@@ -35,7 +35,7 @@ def test_parse_rejects_junk() -> None:
 
 
 def test_all_lane_blocks(tmp_path: Path) -> None:
-    for i, key in enumerate(("redump", "no_intro", "others")):
+    for i, key in enumerate(("redump", "no_intro", "others", "press_material")):
         d = _manifest(tmp_path / str(i), {"game_key": "x", key: {"drive_folder_id": f"id{i}"}})
         assert src.recorded_source(d) == {"drive_folder_id": f"id{i}"}
 

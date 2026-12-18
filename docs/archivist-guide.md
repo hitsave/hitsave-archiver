@@ -46,30 +46,41 @@ A typical DVD dump takes about two hours from the end of its upload to a private
 
 ## Choose the inbox folder
 
-Google Drive and Wasabi have the same three inboxes. On Drive they're at the top of the HitSave
+Google Drive and Wasabi have the same four inboxes. On Drive they're at the top of the HitSave
 shared drive; on Wasabi they're folders in the `hitsave-incoming` bucket.
 
 | Inbox | Put here | It must contain | The catalog title comes from |
 |---|---|---|---|
 | `redump` | Disc dumps made for [Redump](https://redump.info) | The Redump sidecar, `!submissionInfo.txt` | The title in the sidecar |
 | `no-intro` | Cartridge dumps made for No-Intro, including Nintendo Switch carts | The No-Intro sidecar, `dumpinfo.txt`, or for a Switch cart the `Submission.xml` from the dumping tool | The game name in `dumpinfo.txt`; for a Switch cart, the folder name |
-| `others` | Anything without a sidecar (aka anything that isn't a cartridge or disc dump) | Nothing extra | The folder name |
+| `other-dumps` | Any other dump without a sidecar, such as a disc or install tree that wasn't dumped for Redump or No-Intro | Nothing extra | The folder name |
+| `press-material` | Press kits and marketing material: press releases, screenshots, key art, trailers, EPKs | Nothing extra | The folder name, matched to the game on MobyGames |
 
-The archive can't verify files in `others`, because there's no sidecar to check them against. It
-still scans them for viruses, records a checksum for every file, and rechecks the
-Wasabi copy regularly.
+Use `press-material` for a press kit, even one that came on a disc. The archive catalogs it as press
+material: its record lists every file and folder, and MobyGames adds the publisher and developer.
+In `other-dumps` it would be cataloged as a dump, and a dump's record hides its file list.
 
-Name each folder after what's in it, especially in `others`, where the folder name becomes the
-catalog title. You can still [fix a title](#fix-a-catalog-record) later.
+The archive can't verify files in `other-dumps` or `press-material`, because there's no sidecar to
+check them against. It still scans them for viruses, records a checksum for every file, and
+rechecks the Wasabi copy regularly.
+
+Name each folder after what's in it, especially in `other-dumps` and `press-material`, where the
+folder name becomes the catalog title. For press material, use the game's title, such as
+`Devils On The Moon Pinball`, so the MobyGames match finds it. You can still
+[fix a title](#fix-a-catalog-record) later.
+
+`other-dumps` was called `others` until 18 December 2026.
 
 ## Add material from Google Drive
 
-1. Open the HitSave shared drive, then the inbox you chose: `redump`, `no-intro` or `others`.
+1. Open the HitSave shared drive, then the inbox you chose: `redump`, `no-intro`, `other-dumps` or
+   `press-material`.
 2. Create one folder for the dump and name it after the dump, for example
    `Famitsu Wave DVD 2008-12 Disc 2`.
 3. Upload everything for that dump into the folder:
    - the image files, such as `.iso`, `.bin` and `.cue` for a disc, or the ROM or cart image
-   - the sidecar (see [Choose the inbox folder](#choose-the-inbox-folder); none for `others`)
+   - the sidecar (see [Choose the inbox folder](#choose-the-inbox-folder); none for `other-dumps`
+     and `press-material`)
    - anything else you want kept with it, such as scans or dumping logs
 
    Subfolders are fine. A Switch cart, for example, usually has a `Scans` folder and a version
@@ -80,8 +91,8 @@ catalog title. You can still [fix a title](#fix-a-catalog-record) later.
 ## Add material from Wasabi
 
 1. In the Wasabi console, open the `hitsave-incoming` bucket, then the inbox you chose: `redump`,
-   `no-intro` or `others`. The archive only watches these three; it ignores everything else in the
-   bucket.
+   `no-intro`, `other-dumps` or `press-material`. The archive only watches these four; it ignores
+   everything else in the bucket.
 2. Upload one folder for the dump into it, for example `no-intro/Aka 1.0.6/`, with the same contents
    as for Drive.
 3. Leave the folder alone. As on Drive, the archive starts once nothing has changed for an hour.
@@ -188,7 +199,7 @@ its own. The archive doesn't try again on its own.
 ## Leave the inbox and processed folders to the archive
 
 When a package reaches `complete`, the archive moves its folder from the inbox to
-`processed/redump`, `processed/no-intro` or `processed/others`, on Drive or Wasabi, wherever it
+`processed/` plus the inbox's name, such as `processed/other-dumps`, on Drive or Wasabi, wherever it
 came from. So an inbox holds only folders that are waiting or that need attention.
 
 - Don't move folders into `processed` yourself. The archive never picks up a folder from there.
@@ -387,8 +398,8 @@ Where the archive stores each kind of material:
 |---|---|
 | Redump dumps | `hitsave-dumps` › `dumps/Redump/` › system › category › first letter › package |
 | No-Intro dumps, including Switch carts | `hitsave-dumps` › `dumps/No-Intro/` › system › first letter › package |
-| Material from `others` | `hitsave-dumps` › `dumps/Others/` › first letter › package |
-| Press material | `hitsave-press-material` › `press-material/` › first letter › package |
+| Material from `other-dumps` | `hitsave-dumps` › `dumps/Others/` › first letter › package |
+| Press material, from `press-material` or the press share | `hitsave-press-material` › `press-material/` › first letter › package |
 
 The package name is the title in lowercase with dashes, plus a unique code, for example
 `famitsu-wave-dvd-2008-12-gatsugou-tokubetsu-furoku-01a136e7-6b05-7754-a838-5cf2d5be15e5`.

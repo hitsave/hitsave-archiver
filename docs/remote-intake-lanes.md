@@ -4,9 +4,9 @@ This page is the one reference for how Hit Save moves contributor material from 
 Wasabi incoming into long-term preservation: BagIt bags, the preservation Wasabi buckets, the
 Postgres ledger and the Omeka catalog. Other docs link here instead of repeating it.
 
-In short: contributors drop each package into one of three lane inboxes. Every 30 minutes, a
+In short: contributors drop each package into one of four lane inboxes. Every 30 minutes, a
 Windmill job stages, verifies, ingests and registers each new package, then moves the inbox copy
-to `processed/{lane}/`.
+to `processed/{folder}/`.
 
 ## Related repos
 
@@ -23,27 +23,36 @@ into your private config checkout and fill it in there.
 Tracking: GitHub [Phase 0–5 remote intake issues](https://github.com/hitsave/hitsave-archiver/issues?q=is%3Aissue+Remote+intake+lanes).
 Archivist steps: [archivist-guide.md](./archivist-guide.md).
 
-## The three inbox lanes
+## The four inbox lanes
 
-Drive and Wasabi use the same three lanes. The lane decides which checks a package gets
+Drive and Wasabi use the same four lanes. The lane decides which checks a package gets and what it
+is preserved as
 ([hitsave-intake `intake/lanes.py`](https://github.com/hitsave/hitsave-intake/blob/main/src/intake/lanes.py)):
 
-- `redump/`: a Redump sidecar is required, and intake verifies the checksums against it.
+- `redump/`: a Redump sidecar is required, and intake verifies the checksums against it. Dump.
 - `no-intro/`: `dumpinfo.txt` or a Nintendo Switch `* Submission.xml` is required, and intake
-  verifies the checksums against it.
-- `others/`: no sidecar and no checksum gate.
+  verifies the checksums against it. Dump.
+- `other-dumps/`: no sidecar and no checksum gate. Dump, under `dumps/Others/`.
+- `press-material/`: no sidecar and no checksum gate. Press material (`ingest_kind:
+  press_material`): bagged at `press-material/{L}/{package_id}` in `hitsave-press-material`,
+  matched on MobyGames, registered by `register-dip-omeka-api.py` in the press item set, private.
 
-Only these three Wasabi prefixes in `hitsave-incoming` are polled. Once the ledger says
-`complete`, the sweep moves the package to `processed/{lane}/` on the surface it came from (Drive:
-`intake move-to-processed`; Wasabi: `move_wasabi_package_to_processed.py`).
+`other-dumps/` was `others/` until 2026-12-18. Code, config keys, slugs (`others-…`) and the
+`others:` block in bag metadata still use the lane id `others`; `other-dumps` is an alias for it.
+
+Only the configured Wasabi prefixes in `hitsave-incoming` are polled. Once the ledger says
+`complete`, the sweep moves the package to `processed/{folder}/` on the surface it came from
+(Drive: `intake move-to-processed`; Wasabi: `move_wasabi_package_to_processed.py`).
 
 Drive and Wasabi share this layout:
 
 ```text
-redump/  no-intro/  others/                       inboxes (Drive: top of the HitSave shared drive;
-processed/redump/  processed/no-intro/              Wasabi: prefixes in hitsave-incoming)
-processed/others/                                  finished packages, moved by the sweep
+redump/  no-intro/  other-dumps/  press-material/      inboxes (Drive: top of the HitSave shared
+                                                         drive; Wasabi: prefixes in hitsave-incoming)
+processed/redump/  processed/no-intro/                   finished packages, moved by the sweep
+processed/other-dumps/  processed/press-material/
 ```
+
 
 The Drive folder ids live in the private `intake/gdrive.yaml` (`gdrive.lanes`,
 `gdrive.processed`). The intake service account is Content manager on the shared drive. The Wasabi
@@ -53,7 +62,7 @@ aren't polled, and the sweep leaves them as they are.
 
 Windmill runs `remote_intake_sweep` every 30 minutes, first for the Wasabi lanes and then for the
 Drive lanes. For each package it stages, verifies, ingests, registers in Omeka and moves to
-`processed/{lane}/`. New Omeka items start private; staff publish them from the ledger. The
+`processed/{folder}/`. New Omeka items start private; staff publish them from the ledger. The
 schedules are listed in [windmill_ops/README.md](../windmill_ops/README.md).
 
 ## Principles
@@ -68,7 +77,7 @@ schedules are listed in [windmill_ops/README.md](../windmill_ops/README.md).
    and related metadata. In the `redump/` and `no-intro/` lanes, intake verifies fixity against
    that sidecar before `ready/`. The archiver then classifies the SIP, enriches the catalog from
    the sidecar (Redump, No-Intro `dumpinfo.txt`, Switch `Submission.xml`), and runs ClamAV and
-   BagIt. The `others/` lane has no sidecar and no checksum gate, but otherwise runs the same
+   BagIt. The `other-dumps/` and `press-material/` lanes have no sidecar and no checksum gate, but otherwise run the same
    pipeline: ClamAV, content policy, BagIt, verified upload, fixity.
 3. **A lane sets routing and provenance.** Each lane fixes the `ingest_kind`, the submission
    provenance ([`submission-sources.yaml`](../config/preservation/submission-sources.yaml)), the
@@ -130,12 +139,12 @@ GitHub phases.
 
 | Lane | Status | Contributor surface | Intake | Archiver `ingest_kind` | Preservation Wasabi | Omeka |
 |------|--------|----------------------|--------|------------------------|---------------------|-------|
-| Community dumps (`redump/`, `no-intro/`, `others/`) | Live | Child folders of the three lane inboxes on Drive and Wasabi | Lane decides: Redump or No-Intro/Switch sidecar checksum verify; `others/` none | `dump`; `dump_class` from sidecar (`redump`, `no-intro`, `switch`; `others` without one) | `wasabi.buckets.dumps` / layout in [dump-preservation.md](./dump-preservation.md) | `apply_dump_catalog_omeka.py` (+ org-specific enrichment) |
+| Community dumps (`redump/`, `no-intro/`, `other-dumps/`) | Live | Child folders of the dump lane inboxes on Drive and Wasabi | Lane decides: Redump or No-Intro/Switch sidecar checksum verify; `other-dumps/` none | `dump`; `dump_class` from sidecar (`redump`, `no-intro`, `switch`; `others` without one) | `wasabi.buckets.dumps` / layout in [dump-preservation.md](./dump-preservation.md) | `apply_dump_catalog_omeka.py` (+ org-specific enrichment) |
 | Analog media | Planned ([#17](https://github.com/hitsave/hitsave-archiver/issues/17)) | Dedicated Drive folder and/or incoming prefix | intake analog profile (no community dump sidecar gate) | `analog` | `wasabi.buckets.analog` / `analog/{relative_sip_path}/` | TBD (no Moby by default) |
-| Press material | Live, on-site batches only ([#20](https://github.com/hitsave/hitsave-archiver/issues/20)) | On-site tree only (no remote intake); operator-run batches on the host that holds the press originals | — | `press_material` | `wasabi.buckets.press_material` | Moby + press profile |
+| Press material | Live | The `press-material/` lane on Drive and Wasabi, and operator-run batches from the press share ([#20](https://github.com/hitsave/hitsave-archiver/issues/20)) | — | `press_material` | `wasabi.buckets.press_material` | Moby + press profile |
 | Portable zip | Live | SFTP / shared zip to submissions volume | `ingest-submission.py` | From manifest or `submissions.yaml` | Same as kind (usually press) | Register after ingest |
 
-There are no extra drop folders. Every dump goes into one of the three lanes, and Nintendo Switch
+There are no extra drop folders. Every dump goes into one of the three dump lanes, press kits into `press-material/`, and Nintendo Switch
 carts go in `no-intro/`. A new lane needs a change to hitsave-intake `intake/lanes.py`, not just a
 new folder.
 
@@ -183,7 +192,7 @@ fields, and holds no secrets.
 
 ## Per-lane workflows
 
-### Community dumps: `redump/`, `no-intro/`, `others/` (live)
+### Community dumps and press material: `redump/`, `no-intro/`, `other-dumps/`, `press-material/` (live)
 
 1. **Configure:** `hitsave-archiver-config/intake/gdrive.yaml` (`lanes` + `processed` folder
    ids), `intake/intake.yaml` (dump profile / sidecar names), the archiver's `submission-sources`
@@ -196,7 +205,7 @@ fields, and holds no secrets.
    quarantined packages.
 3. **Stage:** `intake poll --once` / `process --folder-id … --lane <lane>`, or `poll-wasabi` /
    `process-wasabi … --lane <lane>`. Intake verifies the sidecar before it promotes the package to
-   `ready/`, except in `others`.
+   `ready/`, except in `other-dumps` and `press-material`, which have no sidecar.
 4. **Scan, then ingest.** Nothing opens a package's files before ClamAV has scanned it.
    1. **Scan:** `docker compose run --rm ingest-worker /data/intake/ready/<slug>/game.ingest.yaml --scan-only`.
       This runs the ingest gates and then stops: the re-ingest and duplicate guards, the content

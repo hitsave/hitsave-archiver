@@ -277,6 +277,26 @@ remote_intake_acquire_lock() {
   export HITSAVE_REMOTE_INTAKE_LOCK_HELD=1
 }
 
+# Kinds the intake lanes produce: press-material/ hands off press_material, every other lane dump
+# (hitsave-intake src/intake/lanes.py). Ledger lookups by slug match both.
+REMOTE_INTAKE_KINDS_SQL="ingest_kind IN ('dump', 'press_material')"
+
+remote_intake_lane_kind() {
+  case "$1" in
+    press-material) echo press_material ;;
+    *) echo dump ;;
+  esac
+}
+
+# The folder people see for a lane id, in the inbox and under processed/ (the others lane's folder
+# is other-dumps/; hitsave-intake src/intake/lanes.py).
+remote_intake_lane_folder() {
+  case "$1" in
+    others) echo other-dumps ;;
+    *) echo "$1" ;;
+  esac
+}
+
 # game_ingest.intake_source for a slug (drive:<id> / wasabi:<prefix>); prints nothing when there is
 # no such row, the row predates intake_source, or the ledger can't be reached (the guard then falls
 # back to ready/<slug>/hitsave-submission.yaml).
@@ -285,7 +305,7 @@ remote_intake_ledger_source_for_slug() {
   remote_intake_archiver_compose run --rm -T psql -U hitsave -d hitsave_ledger -tAc \
     "SELECT intake_source
      FROM game_ingest
-     WHERE ingest_kind = 'dump'
+     WHERE ${REMOTE_INTAKE_KINDS_SQL}
        AND intake_source IS NOT NULL
        AND (source_path LIKE '%/${slug_sql}' OR source_path LIKE '%/${slug_sql}/%')
      ORDER BY (status = 'complete') DESC, game_key

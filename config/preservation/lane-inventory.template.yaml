@@ -16,9 +16,11 @@ lanes:
   community_dumps:
     status: live
     description: >-
-      Dumps from the three intake lanes on Drive and Wasabi: redump/ and no-intro/
-      (sidecar-verified) and others/ (no sidecar). Ledger-complete packages move to
-      processed/{lane}/. Lane folder ids: intake/gdrive.yaml (gdrive.lanes / gdrive.processed).
+      Dumps from the three dump lanes on Drive and Wasabi: redump/ and no-intro/
+      (sidecar-verified) and other-dumps/ (lane id others, no sidecar). The fourth lane,
+      press-material/, hands off ingest_kind press_material and is otherwise identical.
+      Ledger-complete packages move to processed/{folder}/. Lane folder ids: intake/gdrive.yaml
+      (gdrive.lanes / gdrive.processed).
     ingest_kind: dump
     archiver_submission_source_key: gdrive_redump_remote_intake
     container_ready_prefix: /data/intake/ready
@@ -33,7 +35,8 @@ lanes:
       source_roots:
         - {prefix: redump, lane: redump}
         - {prefix: no-intro, lane: no-intro}
-        - {prefix: others, lane: others}
+        - {prefix: other-dumps, lane: others}
+        - {prefix: press-material, lane: press-material}
     preservation_bucket_key: dumps
 
   community_dumps_extra_drop_zones:

@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
-"""Move one finished Wasabi intake package to processed/{lane}/ in the incoming bucket.
+"""Move one finished Wasabi intake package to processed/{folder}/ in the incoming bucket.
 
-    {source_prefix}/{package}/  ->  processed/{lane}/{package}/
+    {source_prefix}/{package}/  ->  processed/{folder}/{package}/
+
+{folder} is the lane's visible folder name: other-dumps for the others lane, else the lane id.
 
 Server-side Wasabi MOVE, verified (every object at the destination with the same size, nothing
 left at the source; see wasabi_rename.wasabi_move_prefix_verified). Idempotent: already moved is
@@ -22,12 +24,16 @@ from upload_bag_wasabi import load_wasabi_settings, make_s3_client  # noqa: E402
 from wasabi_rename import WasabiMoveIncomplete, list_keys_with_sizes, wasabi_move_prefix_verified  # noqa: E402
 from yaml_config import load_yaml  # noqa: E402
 
-LANES = ("redump", "no-intro", "others")
+# Lane id -> folder people see (hitsave-intake src/intake/lanes.py); "other-dumps" is accepted too.
+LANE_FOLDERS = {"redump": "redump", "no-intro": "no-intro", "others": "other-dumps",
+                "press-material": "press-material"}
+LANES = (*LANE_FOLDERS, "other-dumps")
 
 
 def plan(source_prefix: str, package: str, lane: str) -> tuple[str, str]:
     if lane not in LANES:
         raise ValueError(f"unknown lane {lane!r}")
+    folder = LANE_FOLDERS.get(lane, lane)
     name = package.strip().strip("/")
     if not name or "/" in name or name in (".", ".."):
         raise ValueError(f"bad package folder name {package!r}")
@@ -35,7 +41,7 @@ def plan(source_prefix: str, package: str, lane: str) -> tuple[str, str]:
     if parent.split("/", 1)[0].lower() == "processed":
         raise ValueError(f"source is already under processed/: {parent!r}")
     src = f"{parent}/{name}" if parent else name
-    return src, f"processed/{lane}/{name}"
+    return src, f"processed/{folder}/{name}"
 
 
 def main() -> int:

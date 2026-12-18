@@ -10,7 +10,9 @@ BUNDLE="$(remote_intake_bundle_root)"
 GEN="${HITSAVE_REMOTE_INTAKE_LOG_DIR:-$ARCHIVER/.generated}"
 mkdir -p "$GEN"
 
-# Reconcile: register complete dumps missing omeka_item_id on production Omeka.
+# Reconcile: register complete dumps missing omeka_item_id on production Omeka, and press material
+# that came through the press-material/ intake lane (intake_source set). Press material from the
+# press share has no intake_source and is registered by its own batch, so it is never picked here.
 
 
 LOG="$GEN/register-prod-dumps-omeka.log"
@@ -26,7 +28,8 @@ docker compose up -d postgres >/dev/null
 mapfile -t keys < <(
   docker compose run --rm -T psql -U hitsave -d hitsave_ledger -tAc \
     "SELECT game_key FROM game_ingest
-     WHERE ingest_kind = 'dump' AND status = 'complete' AND omeka_item_id IS NULL
+     WHERE (ingest_kind = 'dump' OR (ingest_kind = 'press_material' AND intake_source IS NOT NULL))
+       AND status = 'complete' AND omeka_item_id IS NULL
        AND COALESCE(block_reason, '') <> 'catalog_match'
      ORDER BY game_key;" </dev/null
 )

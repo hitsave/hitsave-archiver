@@ -11,7 +11,7 @@ BUNDLE="$(remote_intake_bundle_root)"
 GEN="${HITSAVE_REMOTE_INTAKE_LOG_DIR:-$ARCHIVER/.generated}"
 mkdir -p "$GEN"
 
-# For each package in the Wasabi incoming lanes (redump/, no-intro/, others/): stage → ingest →
+# For each package in the Wasabi incoming lanes (redump/, no-intro/, other-dumps/, press-material/): stage → ingest →
 # prod Omeka, then move it to processed/{lane}/ once the ledger says complete.
 BUNDLE="$(remote_intake_bundle_root)"
 
@@ -38,7 +38,7 @@ ledger_status_for_slug() {
   remote_intake_archiver_compose run --rm -T psql -U hitsave -d hitsave_ledger -tAc \
     "SELECT COALESCE(status,'')
      FROM game_ingest
-     WHERE ingest_kind = 'dump'
+     WHERE ${REMOTE_INTAKE_KINDS_SQL}
        AND (source_path LIKE '%/${slug_sql}' OR source_path LIKE '%/${slug_sql}/%')
      ORDER BY (status = 'complete') DESC, game_key
      LIMIT 1" </dev/null 2>/dev/null \
@@ -46,12 +46,14 @@ ledger_status_for_slug() {
 }
 
 register_omeka() {
-  local slug="$1"
+  local slug="$1" lane="${2:-}"
   local rc=0
   "$RI/register-dump-omeka.sh" --slug "$slug" || rc=$?
   if [[ "$rc" -eq 0 ]]; then
     echo "--- omeka ok $slug ---"
-    remote_intake_disc_contents "$slug"
+    if [[ "$(remote_intake_lane_kind "$lane")" == dump ]]; then
+      remote_intake_disc_contents "$slug"  # data-disc dumps only; press material has no disc
+    fi
   elif [[ "$rc" -eq 3 ]]; then
     echo "--- omeka held for review: $slug (an existing item describes the same disc; see the Ledger) ---"
   else
@@ -66,7 +68,7 @@ INCOMING_BUCKET="$(python3 -c "import json,sys; print(json.load(open(sys.argv[1]
 # verified). Omeka retries work from the ledger, so a failed registration doesn't block the move.
 finish_complete() {
   local slug="$1" lane="$2" src="$3" name="$4"
-  register_omeka "$slug"
+  register_omeka "$slug" "$lane"
   if [[ -z "$INCOMING_BUCKET" ]]; then
     echo "WARN: incoming bucket unknown; not moving $name to processed/"
     return
@@ -75,9 +77,9 @@ finish_complete() {
     -v "$(remote_intake_archiver_compose_dir)/scripts:/app/scripts:ro" \
     --entrypoint python ingest-worker /app/scripts/remote-intake/move_wasabi_package_to_processed.py \
     --bucket "$INCOMING_BUCKET" --source-prefix "$src" --package-folder-name "$name" --lane "$lane"; then
-    echo "--- moved to processed/$lane/: $name ---"
+    echo "--- moved to processed/$(remote_intake_lane_folder "$lane")/: $name ---"
   else
-    echo "WARN: move to processed/$lane/ failed for $name (stays in the inbox; retried next sweep)"
+    echo "WARN: move to processed/$(remote_intake_lane_folder "$lane")/ failed for $name (stays in the inbox; retried next sweep)"
   fi
 }
 
@@ -161,7 +163,7 @@ for pair in "${pairs[@]}"; do
     if [[ "$(ledger_status_for_slug "$slug")" == "complete" ]]; then
       finish_complete "$slug" "$lane" "$source_prefix" "$pkg_name"
     else
-      register_omeka "$slug"
+      register_omeka "$slug" "$lane"
     fi
   else
     echo "=== FAILED ingest $slug $(date -Is) ==="

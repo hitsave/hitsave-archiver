@@ -1,4 +1,4 @@
-"""Moving a finished Wasabi intake package to processed/{lane}/: path rules."""
+"""Moving a finished Wasabi intake package to processed/{folder}/: path rules."""
 from __future__ import annotations
 
 import importlib.util
@@ -16,7 +16,14 @@ _spec.loader.exec_module(mv)
 def test_lane_inbox_to_processed_lane() -> None:
     assert mv.plan("no-intro", "aka", "no-intro") == ("no-intro/aka", "processed/no-intro/aka")
     assert mv.plan("redump/", "FWD0812-2", "redump") == ("redump/FWD0812-2", "processed/redump/FWD0812-2")
-    assert mv.plan("", "Press Kit", "others") == ("Press Kit", "processed/others/Press Kit")
+    assert mv.plan("", "Old Disc", "others") == ("Old Disc", "processed/other-dumps/Old Disc")
+
+
+def test_processed_folder_is_the_visible_lane_name() -> None:
+    assert mv.plan("other-dumps", "Disc", "others") == ("other-dumps/Disc", "processed/other-dumps/Disc")
+    assert mv.plan("other-dumps", "Disc", "other-dumps") == ("other-dumps/Disc", "processed/other-dumps/Disc")
+    assert mv.plan("press-material", "Kit", "press-material") == (
+        "press-material/Kit", "processed/press-material/Kit")
 
 
 @pytest.mark.parametrize("src,name,lane", [
