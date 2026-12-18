@@ -24,6 +24,7 @@ from catalog_correct import (
 from catalog_quarantine import SCRIPT as QUARANTINE_SCRIPT
 from catalog_quarantine import (
     needs_confirmation as needs_quarantine_confirmation,
+    packages_to_quarantine,
     render_quarantine_page,
     run_quarantine,
     validate_and_argv as validate_quarantine_argv,
@@ -758,7 +759,8 @@ class Handler(BaseHTTPRequestHandler):
             hint = ledger_hint_for_omeka(connect, omeka_ref) if omeka_ref else None
             self._send_html(
                 render_quarantine_page(
-                    form=form, hint=hint, is_post=False, status_config=CONFIG
+                    form=form, hint=hint, is_post=False, status_config=CONFIG,
+                    packages=packages_to_quarantine(connect, omeka_ref),
                 ),
             )
             return
@@ -794,18 +796,21 @@ class Handler(BaseHTTPRequestHandler):
             confirming = needs_quarantine_confirmation(form)
             if not confirming:
                 _tag_note(form, "note", user)
-            argv, errors, values = validate_quarantine_argv(form, is_post=True)
-            hint = ledger_hint_for_omeka(connect, values.get("omeka_ref", ""))
+            omeka_ref = (form.get("omeka_ref") or [""])[0].strip()
+            packages = packages_to_quarantine(connect, omeka_ref)
+            argv, errors, values = validate_quarantine_argv(form, is_post=True, packages=packages)
+            hint = ledger_hint_for_omeka(connect, omeka_ref)
             result = None
             if not errors and argv and confirming:
                 self._send_html(
                     render_quarantine_page(
-                        form=form, hint=hint, is_post=True, status_config=CONFIG, confirm=True
+                        form=form, hint=hint, is_post=True, status_config=CONFIG, confirm=True,
+                        packages=packages,
                     ),
                 )
                 return
             if not errors and argv:
-                audit("quarantine", user, omeka_ref=values.get("omeka_ref", ""))
+                audit("quarantine", user, omeka_ref=omeka_ref, package=values.get("package", ""))
                 result = run_quarantine(argv)
                 if result[0] != 0:
                     errors.append("Quarantine script exited with an error (see output below).")
@@ -817,6 +822,7 @@ class Handler(BaseHTTPRequestHandler):
                     result=result,
                     is_post=True,
                     status_config=CONFIG,
+                    packages=packages,
                 ),
             )
             return

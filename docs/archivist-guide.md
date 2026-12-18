@@ -283,7 +283,8 @@ published packages.
   record and its other packages stay as they are.
 
 Publishing or hiding the whole record (the item page's visibility button, or **Publish and next** on
-a hidden record) changes all its packages, including any new package still waiting here.
+a hidden record) changes all its packages, including any new package still waiting here. Publishing
+leaves quarantined packages hidden.
 
 ## Rights and access on a catalog record
 
@@ -326,18 +327,23 @@ the line at the top still tells you whether the change worked.
 
 ## Quarantine a catalog record
 
-Quarantine a record that shouldn't be in the public archive, for example press material that isn't
-press-kit material, or images with meaningless names.
+Quarantine a record, or one of its packages, that shouldn't be in the public archive, for example
+press material that isn't press-kit material, or images with meaningless names.
 
 1. Open the package's item page and click **Quarantine…**.
-2. Choose a reason in **block_reason**, or leave `curation_review` if none fits, and write a
+2. If the record has several packages, choose one of them or **The whole record**. The form lists each
+   package's folder, date, size and first files.
+3. Choose a reason in **block_reason**, or leave `curation_review` if none fits, and write a
    **Curation note** that explains why. The note is required, and the ledger adds your email
    address to it.
-3. Click **Quarantine item…**. The ledger shows the record it's about to quarantine, with your
-   reason and note. Check that it's the right one, then click **Yes, quarantine**. The ledger status
-   changes to `quarantine` and the catalog record disappears from the public site.
+4. Click **Quarantine…**. The ledger lists what it's about to quarantine, with your reason and note.
+   Check that it's the right package, then click **Yes, quarantine**.
 
-The package on Wasabi stays as it is. You can't release a record from quarantine in the ledger yet;
+The ledger status of each package you quarantine changes to `quarantine`, and the package disappears
+from the public site. The record and its other packages stay as they are. If you quarantine the
+whole record or its last package, the record disappears too.
+
+The files on Wasabi stay as they are. You can't release anything from quarantine in the ledger yet;
 ask an admin.
 
 ## What's in a package

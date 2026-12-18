@@ -10,6 +10,7 @@ from urllib.parse import urlencode
 from catalog_correct import ledger_hint_for_omeka, parse_omeka_item_id
 from formatting import item_href
 from notice import back_link, local_or_empty
+from package_review import ConnectFn, bag_date, bag_folder, bag_size
 
 SCRIPT = Path("/app/scripts/curation-quarantine-omeka.py")
 
@@ -21,13 +22,84 @@ BLOCK_REASONS = (
     ("not_press_material", "not_press_material (not press-kit material)"),
 )
 
+ALL_PACKAGES = "all"  # the form's choice for the whole record
+FILES_SHOWN = 3
+
 
 def _field(form: dict[str, list[str]], name: str) -> str:
     return (form.get(name) or [""])[0].strip()
 
 
+# --- which package ---------------------------------------------------------------------------
+
+def packages_to_quarantine(connect: ConnectFn, omeka_ref: str) -> list[dict[str, Any]]:
+    """The item's packages that aren't quarantined yet, oldest first."""
+    item_id = parse_omeka_item_id(omeka_ref) if omeka_ref else None
+    if item_id is None:
+        return []
+    with connect() as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                "SELECT id, game_key, status, source_path, file_count, total_bytes, created_at, inventory_json"
+                " FROM game_ingest WHERE omeka_item_id = %s AND status <> 'quarantine' ORDER BY id",
+                (item_id,),
+            )
+            cols = [d[0] for d in cur.description]
+            return [dict(zip(cols, r)) for r in cur.fetchall()]
+
+
+def _package_choice(form: dict[str, list[str]], packages: list[dict[str, Any]]) -> tuple[str, str]:
+    """(what to quarantine, error): a package's game_key, ALL_PACKAGES, or "" when no package is left."""
+    choice = _field(form, "package")
+    keys = [str(p["game_key"]) for p in packages]
+    if choice in keys or (choice == ALL_PACKAGES and keys):
+        return choice, ""
+    if choice and choice != ALL_PACKAGES:
+        return "", "That package isn't on this record, or is already quarantined. Choose again."
+    if len(keys) > 1:
+        return "", "This record has several packages. Choose which to quarantine."
+    return (keys[0] if keys else ""), ""
+
+
+def _package_text(p: dict[str, Any]) -> str:
+    """Folder, date, size and first files: two packages of one game often share a folder name."""
+    count = int(p.get("file_count") or 0)
+    inventory = p.get("inventory_json")
+    files = (inventory.get("files") or []) if isinstance(inventory, dict) else []
+    names = [str(f.get("path") or "").rsplit("/", 1)[-1] for f in files[:FILES_SHOWN] if isinstance(f, dict)]
+    listed = html.escape(", ".join(n for n in names if n))
+    if listed and len(files) > FILES_SHOWN:
+        listed += ", …"
+    return (
+        f"<strong>{html.escape(bag_folder(p))}</strong> · added {html.escape(bag_date(p.get('created_at')))}"
+        f" · {count:,} file{'' if count == 1 else 's'} · {html.escape(bag_size(p.get('total_bytes')))}"
+        + (f'<br><span class="muted">{listed}</span>' if listed else "")
+        + f"<br><code>{html.escape(str(p.get('game_key') or ''))}</code>"
+    )
+
+
+def _package_options(form: dict[str, list[str]], packages: list[dict[str, Any]]) -> str:
+    """Radio buttons for a record with several packages. Nothing is preselected."""
+    if len(packages) < 2:
+        return ""
+    chosen = _field(form, "package")
+
+    def option(value: str, label: str) -> str:
+        checked = " checked" if value == chosen else ""
+        return (
+            f'<p><label><input type="radio" name="package" value="{html.escape(value)}" required{checked}> '
+            f"{label}</label></p>"
+        )
+
+    options = "".join(option(str(p["game_key"]), _package_text(p)) for p in packages)
+    options += option(ALL_PACKAGES, f"<strong>The whole record</strong>: all {len(packages)} packages")
+    return f"<fieldset><legend>What to quarantine (required)</legend>{options}</fieldset>"
+
+
+# --- form ------------------------------------------------------------------------------------
+
 def validate_quarantine_form(
-    form: dict[str, list[str]], *, is_post: bool
+    form: dict[str, list[str]], *, is_post: bool, packages: list[dict[str, Any]] | None = None
 ) -> tuple[dict[str, str], list[str]]:
     errors: list[str] = []
     omeka_ref = _field(form, "omeka_ref")
@@ -39,12 +111,16 @@ def validate_quarantine_form(
     reason = _field(form, "block_reason") or "curation_review"
     note = _field(form, "note")
     if not note:
-        errors.append("Curation note is required (why this item is quarantined).")
+        errors.append("Curation note is required (why this is quarantined).")
+    package, package_error = _package_choice(form, packages or [])
+    if package_error:
+        errors.append(package_error)
 
     values = {
         "omeka_ref": omeka_ref,
         "block_reason": reason,
         "note": note,
+        "package": package,
     }
     return values, errors
 
@@ -54,15 +130,21 @@ def needs_confirmation(form: dict[str, list[str]]) -> bool:
     return _field(form, "confirmed") != "yes"
 
 
-def _render_confirm(form: dict[str, list[str]], hint: dict[str, Any] | None) -> str:
+def _render_confirm(
+    form: dict[str, list[str]], hint: dict[str, Any] | None, packages: list[dict[str, Any]]
+) -> str:
     reason = _field(form, "block_reason") or "curation_review"
     reason_label = dict(BLOCK_REASONS).get(reason, reason)
+    package, _ = _package_choice(form, packages)
+    chosen = [p for p in packages if package in (ALL_PACKAGES, str(p["game_key"]))]
+    kept = [p for p in packages if p not in chosen and p.get("status") == "complete"]
     if hint:
         key = str(hint.get("game_key") or "")
+        # The hint is the record's oldest package: name it only when the list below doesn't name packages.
+        key_html = "" if chosen else f"<code>{html.escape(key)}</code> · status {html.escape(str(hint.get('status') or ''))} · "
         record = (
             f"<p><strong>{html.escape(str(hint.get('moby_title') or key))}</strong><br>"
-            f"<code>{html.escape(key)}</code> · Omeka item {html.escape(str(hint.get('omeka_item_id') or ''))}"
-            f" · status {html.escape(str(hint.get('status') or ''))}</p>"
+            f"{key_html}Omeka item {html.escape(str(hint.get('omeka_item_id') or ''))}</p>"
         )
         cancel = item_href(key)
     else:
@@ -71,19 +153,32 @@ def _render_confirm(form: dict[str, list[str]], hint: dict[str, Any] | None) -> 
             f"(<code>{html.escape(_field(form, 'omeka_ref'))}</code>). Check the id before you go on.</p></div>"
         )
         cancel = "/quarantine?" + urlencode({"omeka_ref": _field(form, "omeka_ref")})
+    listing = ""
+    if chosen:
+        items = "".join(f"<li>{_package_text(p)}</li>" for p in chosen)
+        listing = f'<p>This quarantines:</p><ul class="plain">{items}</ul>'
+    if kept:
+        heading = "Quarantine this package?"
+        rest = "its other package stay" if len(kept) == 1 else f"its other {len(kept)} packages stay"
+        effect = f"Only this package disappears from the public site. The record and {rest} as they are."
+    else:
+        heading = "Quarantine this record?"
+        effect = "The catalog record and its media disappear from the public site."
     hidden = "".join(
         f'<input type="hidden" name="{name}" value="{html.escape(_field(form, name))}">'
         for name in ("omeka_ref", "block_reason", "note")
     ) + f'<input type="hidden" name="return_to" value="{html.escape(local_or_empty(_field(form, "return_to")))}">'
+    # Also for a record's only package: one added before the second POST must not be caught with it.
+    hidden += f'<input type="hidden" name="package" value="{html.escape(package)}">'
     cancel = local_or_empty(_field(form, "return_to")) or cancel
     return f"""<div class="panel panel-danger">
-<h2>Quarantine this record?</h2>
+<h2>{heading}</h2>
 {record}
+{listing}
 <p>Reason: <code>{html.escape(reason_label)}</code></p>
 <p>Note: {html.escape(_field(form, "note"))}</p>
-<p>The catalog record and its media disappear from the public site, and the archive stops
-processing this package. The package on Wasabi stays as it is. Only an admin can release a
-record from quarantine.</p>
+<p>{effect} The archive stops processing what you quarantine. The files on Wasabi stay as they
+are. Only an admin can release something from quarantine.</p>
 <form method="post" action="/quarantine">
 {hidden}
 <input type="hidden" name="confirmed" value="yes">
@@ -93,11 +188,16 @@ record from quarantine.</p>
 
 
 def build_argv(values: dict[str, str]) -> list[str]:
+    package = values.get("package") or ""
+    # By package, the script leaves the item as it is while the item has another complete package.
+    if package and package != ALL_PACKAGES:
+        target = ["--game-key", package]
+    else:
+        target = ["--omeka-ref", values["omeka_ref"]]
     return [
         "python",
         str(SCRIPT),
-        "--omeka-ref",
-        values["omeka_ref"],
+        *target,
         "--reason",
         values["block_reason"],
         values["note"],
@@ -105,9 +205,9 @@ def build_argv(values: dict[str, str]) -> list[str]:
 
 
 def validate_and_argv(
-    form: dict[str, list[str]], *, is_post: bool
+    form: dict[str, list[str]], *, is_post: bool, packages: list[dict[str, Any]] | None = None
 ) -> tuple[list[str] | None, list[str], dict[str, str]]:
-    values, errors = validate_quarantine_form(form, is_post=is_post)
+    values, errors = validate_quarantine_form(form, is_post=is_post, packages=packages)
     if errors:
         return None, errors, values
     if not SCRIPT.is_file():
@@ -142,16 +242,19 @@ def render_quarantine_page(
     is_post: bool = False,
     status_config: dict | None = None,
     confirm: bool = False,
+    packages: list[dict[str, Any]] | None = None,
 ) -> bytes:
+    """`packages`: the item's packages that aren't quarantined yet (packages_to_quarantine)."""
     form = form or {}
     errors = errors or []
+    packages = packages or []
     if confirm:
         from site_ui import render_page_shell
 
         return render_page_shell(
             title="Quarantine catalog item",
             active="quarantine",
-            inner=_render_confirm(form, hint),
+            inner=_render_confirm(form, hint, packages),
             status_config=status_config or {},
         )
 
@@ -195,24 +298,29 @@ def render_quarantine_page(
  — status {html.escape(str(hint.get('status') or ''))}
  — {html.escape(str(hint.get('moby_title') or ''))}</p>"""
 
-    from site_ui import render_page_shell
-
-    inner = f"""<div class="panel">
-<p>Sets ledger <code>status=quarantine</code>, records <code>block_reason</code> and a note,
-and hides the Omeka item and DIP media from the public site. You'll be asked to confirm first.</p>
-{hint_block}
-{err_block}
-{result_block}
-<form method="post" action="/quarantine">
+    form_block = f"""<form method="post" action="/quarantine">
 <input type="hidden" name="return_to" value="{html.escape(local_or_empty(_field(form, "return_to")))}">
 <label class="field">Omeka item id or URL <span class="hint-inline">(required)</span>
 <input type="text" name="omeka_ref" value="{val('omeka_ref')}" required></label>
+{_package_options(form, packages)}
 <label class="field">block_reason
 <select name="block_reason">{reason_options}</select></label>
 <label class="field">Curation note <span class="hint-inline">(required)</span>
 <textarea name="note" required>{val('note')}</textarea></label>
-<div class="actions"><button type="submit" class="btn-danger">Quarantine item…</button></div>
-</form></div>"""
+<div class="actions"><button type="submit" class="btn-danger">Quarantine…</button></div>
+</form>"""
+    if result is not None and result[0] == 0:
+        form_block = ""  # done: a filled-in form here would invite quarantining the next package too
+
+    from site_ui import render_page_shell
+
+    inner = f"""<div class="panel">
+<p>Takes a package, or a whole record, out of the public archive and records why. You'll be asked to
+confirm first.</p>
+{hint_block}
+{err_block}
+{result_block}
+{form_block}</div>"""
     cfg = status_config or {}
     return render_page_shell(
         title="Quarantine catalog item",
