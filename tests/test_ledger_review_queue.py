@@ -216,6 +216,8 @@ def test_queue_counts_by_moby_status() -> None:
     sql, args = conn.queries[0]
     assert "status = 'complete'" in sql and "omeka_item_id = ANY(%s)" in sql
     assert "min(f.id)" in sql  # an item with several bags counts once
+    # A subquery tied to the outer row scans the whole table once per record (16 s a page in production).
+    assert "game_ingest.omeka_item_id" not in sql
     assert sorted(args[0]) == [1, 2]
 
 

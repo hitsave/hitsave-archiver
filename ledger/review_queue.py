@@ -139,10 +139,11 @@ def parse_item(qs: dict[str, list[str]]) -> int:
 
 
 # An item can hold several bags (one ledger row each): queue each item once, through its oldest bag.
+# The subquery finds every item's oldest bag in one pass. Don't tie it to the outer row
+# (f.omeka_item_id = game_ingest.omeka_item_id): Postgres then scans the table once per record.
 _BASE = (
-    "status = 'complete' AND omeka_item_id = ANY(%s)"
-    " AND id = (SELECT min(f.id) FROM game_ingest f"
-    " WHERE f.omeka_item_id = game_ingest.omeka_item_id AND f.status = 'complete')"
+    "id IN (SELECT min(f.id) FROM game_ingest f"
+    " WHERE f.status = 'complete' AND f.omeka_item_id = ANY(%s) GROUP BY f.omeka_item_id)"
 )
 
 
