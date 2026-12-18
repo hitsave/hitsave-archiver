@@ -1,10 +1,11 @@
 # Copy to hitsave-archiver-config/preservation/wasabi-redump-intake.yaml
 # Used by hitsave-intake poll-wasabi / process-wasabi (mounted at /config/preservation/…).
 #
-# hitsave-incoming has three monitored inboxes; the lane decides the sidecar rules
-# (hitsave-intake intake.lanes): redump/, no-intro/, others/. Finished packages move to
-# processed/{lane}/ (run-wasabi-redump-per-folder.sh). Every other prefix in the bucket is
-# ignored. Never list processed/ here.
+# hitsave-incoming has four monitored inboxes; the lane decides the sidecar rules and the kind
+# (hitsave-intake intake.lanes): redump/, no-intro/, other-dumps/ (lane id others) and
+# press-material/ (preserved as press material). Finished packages move to processed/{folder}/
+# (run-wasabi-redump-per-folder.sh). Every other prefix in the bucket is ignored. Never list
+# processed/ here.
 wasabi_redump_intake:
   source:
     bucket: hitsave-incoming
@@ -13,8 +14,10 @@ wasabi_redump_intake:
       lane: redump
     - prefix: no-intro
       lane: no-intro
-    - prefix: others
+    - prefix: other-dumps
       lane: others
+    - prefix: press-material
+      lane: press-material
   credentials_file: /secrets/wasabi-credentials.yaml
   ingest_config_file: /config/preservation/ingest.yaml
   intake_config_file: /config/intake.yaml

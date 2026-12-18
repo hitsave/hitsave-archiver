@@ -21,8 +21,9 @@ from pathlib import Path
 import yaml
 
 MANIFEST_NAME = "hitsave-submission.yaml"
-# intake writes the source into the lane's block: redump, no_intro (No-Intro/Switch) or others.
-SOURCE_BLOCKS = ("redump", "no_intro", "others")
+# intake writes the source into the lane's block: redump, no_intro (No-Intro/Switch), others
+# (other-dumps/ folder) or press_material (press-material/ folder).
+SOURCE_BLOCKS = ("redump", "no_intro", "others", "press_material")
 
 
 def norm_prefix(value: str | None) -> str:

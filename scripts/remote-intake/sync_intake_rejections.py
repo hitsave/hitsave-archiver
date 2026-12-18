@@ -25,7 +25,7 @@ REASON_MAX = 300
 # Since type-based names (dvd-video-…, switch-…) intake writes the lane to failed/<slug>/.intake-lane;
 # older failures only have the lane in their slug prefix.
 LANE_FILE = ".intake-lane"
-LANE_PREFIXES = {"redump-": "redump", "nointro-": "no-intro", "others-": "others"}
+LANE_PREFIXES = {"redump-": "redump", "nointro-": "no-intro", "others-": "others", "press-": "press-material"}
 
 DDL = """
 CREATE TABLE IF NOT EXISTS intake_rejection (

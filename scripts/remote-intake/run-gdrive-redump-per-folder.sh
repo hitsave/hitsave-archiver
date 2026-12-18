@@ -36,7 +36,7 @@ ledger_status_for_slug() {
   remote_intake_archiver_compose run --rm -T psql -U hitsave -d hitsave_ledger -tAc \
     "SELECT COALESCE(status,'')
      FROM game_ingest
-     WHERE ingest_kind = 'dump'
+     WHERE ${REMOTE_INTAKE_KINDS_SQL}
        AND (source_path LIKE '%/${slug_sql}' OR source_path LIKE '%/${slug_sql}/%')
      ORDER BY (status = 'complete') DESC, game_key
      LIMIT 1" </dev/null 2>/dev/null \
@@ -44,12 +44,14 @@ ledger_status_for_slug() {
 }
 
 register_omeka() {
-  local slug="$1"
+  local slug="$1" lane="${2:-}"
   local rc=0
   "$RI/register-dump-omeka.sh" --slug "$slug" || rc=$?
   if [[ "$rc" -eq 0 ]]; then
     echo "--- omeka ok $slug ---"
-    remote_intake_disc_contents "$slug"
+    if [[ "$(remote_intake_lane_kind "$lane")" == dump ]]; then
+      remote_intake_disc_contents "$slug"  # data-disc dumps only; press material has no disc
+    fi
   elif [[ "$rc" -eq 3 ]]; then
     echo "--- omeka held for review: $slug (an existing item describes the same disc; see the Ledger) ---"
   else
@@ -62,12 +64,12 @@ register_omeka() {
 # block the move.
 finish_complete() {
   local slug="$1" lane="$2" fid="$3"
-  register_omeka "$slug"
+  register_omeka "$slug" "$lane"
   if remote_intake_gdrive_compose run --rm -T --user 1000:1000 intake move-to-processed \
     --folder-id "$fid" --lane "$lane" --config-root /config; then
-    echo "--- moved to processed/$lane/: $slug ---"
+    echo "--- moved to processed/$(remote_intake_lane_folder "$lane")/: $slug ---"
   else
-    echo "WARN: move to processed/$lane/ failed for $slug (stays in the inbox; retried next sweep)"
+    echo "WARN: move to processed/$(remote_intake_lane_folder "$lane")/ failed for $slug (stays in the inbox; retried next sweep)"
   fi
 }
 
@@ -148,7 +150,7 @@ for pair in "${pairs[@]}"; do
     if [[ "$(ledger_status_for_slug "$slug")" == "complete" ]]; then
       finish_complete "$slug" "$lane" "$fid"
     else
-      register_omeka "$slug"
+      register_omeka "$slug" "$lane"
     fi
   else
     echo "=== FAILED ingest $slug $(date -Is) ==="

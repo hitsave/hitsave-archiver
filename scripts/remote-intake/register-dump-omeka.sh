@@ -10,7 +10,10 @@ BUNDLE="$(remote_intake_bundle_root)"
 GEN="${HITSAVE_REMOTE_INTAKE_LOG_DIR:-$ARCHIVER/.generated}"
 mkdir -p "$GEN"
 
-# Register or patch one dump on production Omeka (ledger status must be complete).
+# Register or patch one intake package on production Omeka (ledger status must be complete).
+# Dumps go through the dump catalog (apply_dump_catalog_omeka.py); packages from the press-material/
+# lane (ingest_kind press_material) through the press registration (register-dip-omeka-api.py), the
+# same as press material from the press share: press item set, MobyGames fields, private item.
 # Usage: register-dump-omeka.sh --slug <ready-folder-name> | --game-key <ledger game_key> [--force]
 # Exits 3 when the dump is held for review instead of getting a new item (see below).
 ROOT="$ARCHIVER"
@@ -82,8 +85,9 @@ game_key_sql="${GAME_KEY//\'/\'\'}"
 slug_sql="${SLUG//\'/\'\'}"
 ledger_row="$(remote_intake_archiver_compose run --rm -T psql -U hitsave -d hitsave_ledger -tAc \
   "SELECT game_key || '|' || COALESCE(status,'') || '|' || COALESCE(source_path,'') || '|' || COALESCE(omeka_item_id::text,'')
+          || '|' || ingest_kind
    FROM game_ingest
-   WHERE ingest_kind = 'dump'
+   WHERE ${REMOTE_INTAKE_KINDS_SQL}
      AND (
        game_key = '${game_key_sql}'
        OR source_path LIKE '%/${slug_sql}'
@@ -98,7 +102,7 @@ if [[ -z "$ledger_row" ]]; then
   exit 0
 fi
 
-IFS='|' read -r GAME_KEY ledger_status source_path omeka_item_id <<< "$ledger_row"
+IFS='|' read -r GAME_KEY ledger_status source_path omeka_item_id ledger_kind <<< "$ledger_row"
 if [[ "$ledger_status" != "complete" ]]; then
   echo "SKIP omeka $GAME_KEY (ledger status=$ledger_status, need complete)"
   exit 0
@@ -132,18 +136,33 @@ if [[ -z "$title" ]]; then
 fi
 
 game_cfg="$CFG_DIR/${GAME_KEY}.yaml"
-GAME_KEY="$GAME_KEY" SOURCE_PATH="$source_path" TITLE="$title" GAME_CFG="$game_cfg" python3 - <<'PY'
+GAME_KEY="$GAME_KEY" SOURCE_PATH="$source_path" TITLE="$title" GAME_CFG="$game_cfg" KIND="$ledger_kind" \
+  HANDOFF="$handoff_host" python3 - <<'PY'
 import os, yaml
 from pathlib import Path
+press = os.environ["KIND"] == "press_material"
 payload = {
-    "ingest_kind": "dump",
+    "ingest_kind": "press_material" if press else "dump",
     "game_key": os.environ["GAME_KEY"],
     "source_game_folder": os.environ["SOURCE_PATH"],
     "omeka_item_title": os.environ["TITLE"],
-    "moby_enrich": False,
+    "moby_enrich": press,
 }
+if press:
+    # The press registration reads donors from submission.donor ("Donated by").
+    donors = (yaml.safe_load(open(os.environ["HANDOFF"], encoding="utf-8")) or {}).get("donor")
+    if donors:
+        payload["submission"] = {"donor": donors}
 Path(os.environ["GAME_CFG"]).write_text(yaml.safe_dump(payload, sort_keys=False), encoding="utf-8")
 PY
+
+if [[ "$ledger_kind" == "press_material" ]]; then
+  echo "=== prod omeka (press material) $GAME_KEY ($title) $(date -Is) ==="
+  remote_intake_archiver_compose run --rm -T "${OMEKA_CATALOG_MOUNT[@]}" omeka-catalog \
+    "/output/omeka-register/${GAME_KEY}.yaml"
+  echo "=== omeka done $GAME_KEY $(date -Is) ==="
+  exit 0
+fi
 
 echo "=== prod omeka $GAME_KEY ($title) $(date -Is) ==="
 # Exit 3: held for review, because another item already links this dump's Redump disc page
