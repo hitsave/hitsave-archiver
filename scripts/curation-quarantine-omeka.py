@@ -43,8 +43,10 @@ def _ledger_connect(register_api, ingest_cfg):
     return register_api.pg_connect(db_cfg)
 
 
-def _fetch_rows(conn, *, game_key: str | None, omeka_item_id: int | None) -> list[tuple[str, int | None, int | None]]:
-    """Ledger rows to quarantine: one bag by game_key, or every bag on an item (oldest first)."""
+def _fetch_rows(
+    conn, *, game_keys: list[str] | None, omeka_item_id: int | None
+) -> list[tuple[str, int | None, int | None]]:
+    """Ledger rows to quarantine, oldest first: the bags named by game_key, or every bag on an item."""
     with conn.cursor() as cur:
         if omeka_item_id is not None:
             cur.execute(
@@ -61,15 +63,17 @@ def _fetch_rows(conn, *, game_key: str | None, omeka_item_id: int | None) -> lis
                 """
                 SELECT game_key, omeka_item_id, omeka_media_id
                 FROM game_ingest
-                WHERE game_key = %s
+                WHERE game_key = ANY(%s)
+                ORDER BY id
                 """,
-                (game_key,),
+                (list(game_keys or []),),
             )
         rows = cur.fetchall()
-    if not rows:
-        if omeka_item_id is not None:
-            raise SystemExit(f"No ledger row for omeka_item_id={omeka_item_id}")
-        raise SystemExit(f"Unknown game_key: {game_key}")
+    if omeka_item_id is not None and not rows:
+        raise SystemExit(f"No ledger row for omeka_item_id={omeka_item_id}")
+    unknown = sorted(set(game_keys or []) - {r[0] for r in rows})
+    if unknown:
+        raise SystemExit(f"Unknown game_key: {', '.join(unknown)}")
     return [(r[0], r[1], r[2]) for r in rows]
 
 
@@ -78,8 +82,8 @@ def omeka_ids_to_hide(
 ) -> list[tuple[str, int]]:
     """Each item once, then each bag's package media once.
 
-    Items in keep_items stay as they are: quarantining one bag of an item that still has other
-    complete bags hides only that bag's package (e.g. a rejected new bag held for review)."""
+    Items in keep_items stay as they are: quarantining some bags of an item that still has other
+    complete bags hides only those bags' packages (e.g. a rejected new bag held for review)."""
     items = list(dict.fromkeys(int(r[1]) for r in rows if r[1] and int(r[1]) not in keep_items))
     media = list(dict.fromkeys(int(r[2]) for r in rows if r[2]))
     return [("items", i) for i in items] + [("media", m) for m in media]
@@ -107,7 +111,8 @@ def main() -> None:
     id_group = parser.add_mutually_exclusive_group(required=True)
     id_group.add_argument(
         "--game-key",
-        help="Ledger game_key (full package_id)",
+        action="append",
+        help="Ledger game_key (full package_id). Repeat it to quarantine several packages",
     )
     id_group.add_argument(
         "--omeka-item-id",
@@ -152,7 +157,7 @@ def main() -> None:
     try:
         rows = _fetch_rows(
             conn,
-            game_key=args.game_key,
+            game_keys=args.game_key,
             omeka_item_id=omeka_item_id,
         )
         # By game_key: an item that keeps other complete bags stays as it is.

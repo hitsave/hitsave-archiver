@@ -328,17 +328,17 @@ the line at the top still tells you whether the change worked.
 
 ## Quarantine a catalog record
 
-Quarantine a record, or one of its packages, that shouldn't be in the public archive, for example
+Quarantine a record, or some of its packages, that shouldn't be in the public archive, for example
 press material that isn't press-kit material, or images with meaningless names.
 
 1. Open the package's item page and click **Quarantine…**.
-2. If the record has several packages, choose one of them or **The whole record**. The form lists each
-   package's folder, date, size and first files.
+2. If the record has several packages, tick the ones to quarantine, or all of them for the whole
+   record. The form lists each package's folder, date, size and first files.
 3. Choose a reason in **block_reason**, or leave `curation_review` if none fits, and write a
    **Curation note** that explains why. The note is required, and the ledger adds your email
    address to it.
 4. Click **Quarantine…**. The ledger lists what it's about to quarantine, with your reason and note.
-   Check that it's the right package, then click **Yes, quarantine**.
+   Check that the list is right, then click **Yes, quarantine**.
 
 The ledger status of each package you quarantine changes to `quarantine`, and the package disappears
 from the public site. The record and its other packages stay as they are. If you quarantine the

@@ -812,7 +812,7 @@ class Handler(BaseHTTPRequestHandler):
                 )
                 return
             if not errors and argv:
-                audit("quarantine", user, omeka_ref=omeka_ref, package=values.get("package", ""))
+                audit("quarantine", user, omeka_ref=omeka_ref, packages=", ".join(values.get("game_keys") or []))
                 result = run_quarantine(argv)
                 if result[0] != 0:
                     errors.append("Quarantine script exited with an error (see output below).")
