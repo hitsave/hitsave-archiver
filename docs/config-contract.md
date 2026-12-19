@@ -67,7 +67,7 @@ on purpose for one-off runs; it isn't a script fallback.
 |------|-------|--------|
 | `clamd.conf` byte limits | `submissions.yaml` `limits.max_member_bytes` | ClamAV can't import YAML, so tune both when you change submission caps |
 | `ledger.yaml` `omeka.public_admin_base` / `public_site_base` | Production `https://archive.hitsave.org` | Omeka links in the status UI (use `public_url` + `site_slug` for the local test stack only) |
-| `ledger.yaml` `ops.windmill` (`api_url`, `workspace`, `token_file`, `correct_catalog_script`, `job_wait_timeout_seconds`) | Operator copy from [`ledger.yaml.example`](../config/ledger.yaml.example) | `/correct` runs Windmill `correct_catalog_item`; `/ops` lists completed jobs, each linked to its log |
+| `ledger.yaml` `ops.windmill` (`api_url`, `workspace`, `token_file`, `correct_catalog_script`, `move_package_script`, `job_wait_timeout_seconds`) | Operator copy from [`ledger.yaml.example`](../config/ledger.yaml.example) | `/correct` runs Windmill `correct_catalog_item`; `/move` runs `move_package_to_item`; `/ops` lists completed jobs, each linked to its log |
 | Private `secrets/windmill-ledger.token` | Windmill personal/workspace token | Bearer token for `ops.windmill.token_file`; the file must be world-readable in the container (644) |
 | `ledger.yaml` `ledger.default_per_page` / `per_page_options` | e.g. 50, [25, 50, 100, 200] | Ledger table pagination on `/` |
 | Ledger compose mounts | Same private `omeka-catalog.yaml` + `secrets` as `omeka-catalog` | Lets `/correct` run `correct-catalog-item.py` in the container |

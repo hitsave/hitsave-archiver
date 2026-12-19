@@ -4,7 +4,7 @@
 For a bag that registration attached to the wrong item, e.g. a folder matched by title to another
 game. The bag on Wasabi does not change; only its catalog record does:
 
-1. Back up both items and the package media as JSON (--backup-dir).
+1. Back up both items and the package media as JSON (--backup-dir, default /backups).
 2. Attach a new package media for the bag to the target item. Its visibility follows the same
    rule as registration (omeka_attach_existing.new_bag_is_public): private on a private item, and
    held for review (Review > New packages) on a public item that already has a bag.
@@ -18,9 +18,11 @@ Refused: quarantined or incomplete rows, bags with disc-contents media (dumps), 
 leaves the old item with no package unless --allow-empty-source. Titles, descriptions and other
 values are not changed on either item; fix those with a catalog correction.
 
-Dry run unless --execute. Run in the omeka-catalog service:
+Dry run unless --execute. Run in the omeka-catalog service with a writable folder for the backups
+(the ledger runs it through the Windmill job f/hitsave/move_package_to_item, which mounts one):
 
-    docker compose run --rm -T --no-deps --entrypoint python omeka-catalog \\
+    docker compose run --rm -T --no-deps -v "$HOST_OUTPUT/omeka-register/package-moves:/backups" \\
+      --entrypoint python omeka-catalog \\
       /app/scripts/move_package_to_item.py --game-key KEY --to-item ID [--execute]
 """
 from __future__ import annotations
@@ -89,7 +91,8 @@ def main() -> None:
     ap.add_argument("--execute", action="store_true", help="Make the change (default: print the plan)")
     ap.add_argument("--allow-empty-source", action="store_true",
                     help="Allow leaving the old item with no package")
-    ap.add_argument("--backup-dir", type=Path, default=Path("/output/omeka-register/package-moves"))
+    ap.add_argument("--backup-dir", type=Path, default=Path("/backups"),
+                    help="Writable folder for the JSON backups (mount one: omeka-catalog has no other)")
     args = ap.parse_args()
 
     from omeka_key_redaction import install_omeka_key_redaction
@@ -270,9 +273,10 @@ def main() -> None:
             print("partly done: " + "; ".join(done), file=sys.stderr)
             raise
 
+        # One line: Windmill reports a bash job's last stdout line as its result (the ledger reads it).
         print(json.dumps({"moved": args.game_key, "from_item": source, "to_item": args.to_item,
                           "old_media": old_media_id, "new_media": new_media_id,
-                          "new_media_public": bag_public, "backups": str(backup)}, indent=2))
+                          "new_media_public": bag_public, "backups": str(backup)}))
 
 
 if __name__ == "__main__":

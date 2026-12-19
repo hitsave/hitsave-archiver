@@ -188,10 +188,26 @@ def run_script_by_path_wait_result(
     return 1, f"Windmill job failed (HTTP {resp.status_code}): {detail}"
 
 
+def move_package_script_path(ops: dict[str, Any]) -> str:
+    wm = ops.get("windmill") or {}
+    if not isinstance(wm, dict):
+        wm = {}
+    return (wm.get("move_package_script") or "").strip() or "f/hitsave/move_package_to_item"
+
+
 def run_correction_via_windmill(
     ops: dict[str, Any],
     script_args: dict[str, Any],
 ) -> tuple[int, str]:
+    return run_script_via_windmill(ops, correct_catalog_script_path(ops), script_args)
+
+
+def run_script_via_windmill(
+    ops: dict[str, Any],
+    script_path: str,
+    script_args: dict[str, Any],
+) -> tuple[int, str]:
+    """Run a Windmill script and wait: (0, its result) or (1, why it failed). Adds the script's link."""
     settings = windmill_api_settings(ops)
     if not settings:
         return (
@@ -205,7 +221,6 @@ def run_correction_via_windmill(
             1,
             "Windmill API token missing. Set ops.windmill.token_file to a readable bearer token.",
         )
-    script_path = correct_catalog_script_path(ops)
     timeout = windmill_job_wait_timeout_seconds(ops)
     code, log = run_script_by_path_wait_result(
         api_base=settings["api_base"],

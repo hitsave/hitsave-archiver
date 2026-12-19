@@ -1,0 +1,28 @@
+summary: Move a package to another Omeka item
+description: >
+  Runs `scripts/move_package_to_item.py --execute` via the `omeka-catalog`
+  compose service.
+
+  Attaches the bag to the target item as a new package media, points the
+  ledger row at it, deletes the old package media and rewrites both items'
+  staff URIs. The bag on Wasabi does not change. The ledger's item page
+  submits this job (Move to another item).
+lock: ''
+kind: script
+schema:
+  $schema: https://json-schema.org/draft/2020-12/schema
+  type: object
+  properties:
+    allow_empty_source:
+      type: boolean
+      description: Allow leaving the old item with no package
+      default: false
+    game_key:
+      type: string
+      description: The ledger package (game_key) to move
+    to_item:
+      type: string
+      description: The Omeka item id to move it to
+  required:
+    - game_key
+    - to_item

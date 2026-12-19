@@ -91,9 +91,13 @@ from pagination import (
 from table_sort import parse_sort_params, sort_header_link
 from windmill_client import (
     fetch_completed_jobs,
+    move_package_script_path,
+    run_script_via_windmill,
     windmill_api_settings,
     windmill_job_ui_url,
 )
+import package_move
+
 
 def _config_path() -> Path:
     """Private operator file (hitsave-archiver-config/ledger.yaml). Old status-web names still work."""
@@ -766,6 +770,15 @@ class Handler(BaseHTTPRequestHandler):
                 ),
             )
             return
+        if path == "/move":
+            game_key = (parse_qs(parsed.query).get("key") or [""])[0]
+            row = fetch_item(connect, game_key) if game_key else None
+            errors = package_move.package_errors(row) if row else []
+            self._send_html(
+                package_move.render_move_page(row=row, errors=errors, status_config=CONFIG),
+                status=200 if row else 404,
+            )
+            return
         if path == "/visibility":
             self.send_response(405)
             self.end_headers()
@@ -827,6 +840,38 @@ class Handler(BaseHTTPRequestHandler):
                     packages=packages,
                 ),
             )
+            return
+        if path == "/move":
+            game_key = (form.get("key") or [""])[0].strip()
+            row = fetch_item(connect, game_key) if game_key else None
+            target_id, target_item, errors = package_move.check_move(row, form, fetch_item=fetch_item_json)
+            page = dict(row=row, form=form, target_id=target_id, admin_base=ADMIN, site_base=SITE,
+                        status_config=CONFIG)
+            if errors or row is None or target_id is None:
+                self._send_html(package_move.render_move_page(errors=errors, **page))
+                return
+            source_id = int(row["omeka_item_id"])
+            source_bags = package_move.bags_on_item(connect, source_id, game_key)
+            review = dict(
+                source_item=fetch_item_json(source_id), target_item=target_item, source_bags=source_bags,
+                target_bags=package_move.bags_on_item(connect, target_id, game_key),
+            )
+            allow_empty = (form.get("allow_empty_source") or [""])[0] == "yes"
+            if package_move.needs_confirmation(form) or (not source_bags and not allow_empty):
+                if not package_move.needs_confirmation(form):
+                    errors = [f"Item {source_id} would have no package left. Tick the box to move it anyway."]
+                self._send_html(package_move.render_move_page(errors=errors, review=review, **page))
+                return
+            audit("move-package", user, game_key=game_key, from_item=str(source_id), to_item=str(target_id))
+            result = run_script_via_windmill(
+                CONFIG.get("ops") or {}, move_package_script_path(CONFIG.get("ops") or {}),
+                package_move.script_args(game_key, target_id, allow_empty_source=allow_empty),
+            )
+            summary = package_move.parse_result(result[1]) if result[0] == 0 else None
+            if summary and not summary.get("new_media_public"):
+                # Reach the review queues now, not at the next reload of the hidden lists.
+                HIDDEN_PACKAGES.mark_private(int(summary["new_media"]))
+            self._send_html(package_move.render_move_page(result=result, **page))
             return
         if path == "/quarantine/release":
             game_key = (form.get("game_key") or [""])[0].strip()

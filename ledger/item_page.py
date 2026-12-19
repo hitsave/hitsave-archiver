@@ -128,6 +128,9 @@ def _catalog_panel(
         )
     else:
         quarantine = f'<a class="link-danger" href="/quarantine?{ref}">Quarantine…</a>'
+        if status == "complete" and not row.get("disc_contents_media_id"):
+            move = html.escape("/move?" + urlencode({"key": game_key}))
+            quarantine = f'<a href="{move}">Move to another item…</a> {quarantine}'
     return f"""<div class="panel"><h2>Catalog record</h2>
 <p>Omeka item <strong>{item_id}</strong> · {state}</p>
 <p class="actions-row"><a href="{admin}" target="_blank" rel="noopener">Omeka admin ↗</a>

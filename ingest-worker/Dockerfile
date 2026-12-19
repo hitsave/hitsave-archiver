@@ -117,6 +117,7 @@ COPY scripts/batch-expand-preservation.py \
     scripts/redump_info_lookup.py \
     scripts/apply-external-dip-omeka.py \
     scripts/attach_dump_external_dip_omeka.py \
+    scripts/move_package_to_item.py \
     /app/scripts/
 
 ENTRYPOINT ["python", "/app/scripts/ingest-folder.py"]
