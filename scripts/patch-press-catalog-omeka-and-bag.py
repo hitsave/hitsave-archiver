@@ -330,7 +330,7 @@ def main() -> None:
     args = parser.parse_args()
 
     description = (args.description or "").strip() or (
-        f"Press material for {args.title}: SNK ADK developer heritage wallpapers and related "
+        f"Marketing material for {args.title}: SNK ADK developer heritage wallpapers and related "
         f"artwork (see official reference). "
         f"Catalog correction ({date.today().isoformat()}): former catalog title was "
         f"“{args.former_title}”; updated to match SNK’s ADK official page ({args.reference_uri})."

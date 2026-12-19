@@ -9,7 +9,7 @@ def test_scrubs_inventory_images_only() -> None:
         ]
     }
     text = press_material_description("Scrubs", inventory)
-    assert text == "Press material for Scrubs."
+    assert text == "Marketing material for Scrubs."
 
 
 def test_mixed_inventory() -> None:
@@ -21,11 +21,9 @@ def test_mixed_inventory() -> None:
         ]
     }
     text = press_material_description("Example Game", inventory)
-    assert "images" not in text
-    assert "documents" in text
-    assert "videos" in text
-    assert "MobyGames" not in text
+    assert text == "Marketing material for Example Game, including documents and videos."
 
 
 def test_empty_inventory_fallback() -> None:
-    assert "digital files from the press kit" in press_material_description("Foo", None)
+    text = press_material_description("Foo", None)
+    assert text == "Marketing material for Foo, including digital files from the press kit."
