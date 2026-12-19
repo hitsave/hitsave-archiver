@@ -40,7 +40,7 @@ docker compose run --rm --entrypoint python omeka-catalog \
   --title 'Marvel: Avengers Initiative' \
   --former-title 'Avengers Initiative' \
   --reference-uri 'https://www.mobygames.com/game/76444' \
-  --description 'Press material for Marvel: Avengers Initiative.' \
+  --description 'Marketing material for Marvel: Avengers Initiative.' \
   --correction-summary '…' \
   --execute
 ```

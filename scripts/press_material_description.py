@@ -49,7 +49,7 @@ def press_material_description(game_title: str, inventory: dict | None) -> str:
     title = (game_title or "").strip() or "this game"
     files = (inventory or {}).get("files") if isinstance(inventory, dict) else None
     if not isinstance(files, list) or not files:
-        return f"Press material for {title}, including digital files from the press kit."
+        return f"Marketing material for {title}, including digital files from the press kit."
 
     categories: set[str] = set()
     for row in files:
@@ -61,13 +61,13 @@ def press_material_description(game_title: str, inventory: dict | None) -> str:
         categories.add(_file_category(mime=row.get("mime"), path=path))
 
     if categories == {"images"}:
-        return f"Press material for {title}."
+        return f"Marketing material for {title}."
 
     label_categories = [
         c for c in _CATEGORY_ORDER if c in categories and c != "images"
     ]
     if not label_categories and "images" in categories:
-        return f"Press material for {title}."
+        return f"Marketing material for {title}."
     labels = [_CATEGORY_LABELS[c] for c in label_categories]
     including = _format_including_phrase(labels)
-    return f"Press material for {title}, including {including}."
+    return f"Marketing material for {title}, including {including}."
