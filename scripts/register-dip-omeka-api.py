@@ -405,6 +405,24 @@ def _attach_to_existing_item(
     }
 
 
+def apply_press_resource_template(
+    session: requests.Session, base: str, creds: dict, item_id: int, api_cfg: dict
+) -> str | None:
+    """Give an item this script created or re-registered the api.resource_template_label template
+    and its class, unless the item already has a template. Returns the label when applied."""
+    from omeka_catalog_common import apply_item_resource_template, resolve_resource_template
+
+    label = api_cfg.get("resource_template_label")
+    if not label:
+        return None
+    template_id, class_id = resolve_resource_template(session, base, creds, label, api=OmekaItemApi)
+    changed = apply_item_resource_template(
+        session, base, creds, item_id, template_id,
+        resource_class_id=class_id, only_if_unset=True, api=OmekaItemApi,
+    )
+    return label if changed else None
+
+
 def update_ledger(conn, game_key: str, item_id: int, media_id: int) -> None:
     with conn.cursor() as cur:
         cur.execute(
@@ -809,6 +827,8 @@ def _register(ctx: dict) -> None:
         config_root=CONFIG_ROOT,
         api=OmekaItemApi,
     )
+    # Last, so the value updates above cannot drop it.
+    resource_template = apply_press_resource_template(session, base, creds, item_id, api_cfg)
     out = {
         "game_key": game_key,
         "omeka_item_id": item_id,
@@ -817,6 +837,7 @@ def _register(ctx: dict) -> None:
         "s3_uri": external_dip["s3_uri"],
         "package_bytes": total_bytes,
         "staff_aip_uri": staff_aip,
+        "resource_template": resource_template,
         "wasabi_only": True,
     }
 
