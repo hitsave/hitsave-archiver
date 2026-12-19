@@ -337,6 +337,29 @@ package on Wasabi.
 If the item page says **Unknown**, the ledger couldn't ask the catalog; both buttons are shown, and
 the line at the top still tells you whether the change worked.
 
+## Move a package to another record
+
+Move a package when it's on the wrong record, for example a folder for *Blade II: The Return of
+Evil* that the archive matched to *Blade 2* by its title.
+
+1. Find the record the package belongs on, and note its item id: the number in its ARK
+   (`ark:/78322/44530` is item 44530) or in its Omeka admin link. If there's no such record yet,
+   ask an admin to create one first.
+2. Open the package's item page in the ledger and click **Move to another item…**.
+3. Enter the item id, ARK or Omeka link, and click **Review the move…**. The ledger shows both
+   records, the packages each one keeps or already has, and whether the moved package will be
+   public or private.
+4. If the old record would be left with no package, tick the box to confirm that. The record stays,
+   empty: correct it or ask an admin to remove it.
+5. Click **Yes, move it**.
+
+The package takes the visibility of the record it moves to. On a public record that already has a
+package, it stays hidden until someone checks it in [Review new packages](#review-new-packages).
+The files on Wasabi don't change, and neither do the titles and descriptions of the two records:
+use [Fix a catalog record](#fix-a-catalog-record) on either one afterwards if it needs new ones.
+
+The ledger can't move a quarantined package or a disc with a disc-contents package.
+
 ## Quarantine a catalog record
 
 Quarantine a record, or some of its packages, that shouldn't be in the public archive, for example

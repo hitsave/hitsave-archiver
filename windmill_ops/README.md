@@ -50,6 +50,7 @@ verified 50 of 50 packages. For a read-only report, set `execute` to `'false'` i
 | `retry_catalog_registration` | Registration retry (above). Set `execute: 'false'` to only list what's due. |
 | `correct_catalog_item` | Catalog correction. The ledger's `/correct` submits this job. |
 | `quarantine_catalog_item` | Manual quarantine (`scripts/curation-quarantine-omeka.py`). The ledger's `/quarantine` offers the same form. |
+| `move_package_to_item` | Moves a package to another Omeka item (`scripts/move_package_to_item.py --execute`). The ledger's `/move` submits this job; JSON backups go to `$HOST_OUTPUT/omeka-register/package-moves/`. |
 | `batch_resume_omeka` | `run-batch-resume-omeka.sh` (long; manual) |
 
 Windmill passes a bash script its arguments by position, in schema order (`x="$1"`). The worker
