@@ -177,19 +177,39 @@ def apply_item_resource_template(
     template_id: int,
     *,
     resource_class_id: int | None = None,
+    only_if_unset: bool = False,
     api: Any,
-) -> None:
+) -> bool:
+    """Set the item's resource template (and its class) with a full-item PUT.
+
+    With only_if_unset, an item that already has a template keeps it: an admin may have picked
+    another one by hand. Returns True when the item was changed.
+    """
     url = api.api_url(base, f"items/{item_id}", creds)
-    payload: dict = {"o:resource_template": {"o:id": template_id}}
-    if resource_class_id is not None:
-        payload["o:resource_class"] = {"o:id": resource_class_id}
-    resp = session.patch(
-        url,
-        headers={"Accept": "application/ld+json", "Content-Type": "application/json"},
-        json=payload,
-        timeout=120,
-    )
+    resp = session.get(url, headers={"Accept": "application/ld+json"}, timeout=120)
     if not resp.ok:
         raise RuntimeError(
-            f"PATCH item {item_id} resource template failed ({resp.status_code}): {resp.text[:800]}"
+            f"GET item {item_id} failed ({resp.status_code}): {resp.text[:800]}"
         )
+    item_body = resp.json()
+    current = (item_body.get("o:resource_template") or {}).get("o:id")
+    if only_if_unset and current is not None:
+        return False
+    current_class = (item_body.get("o:resource_class") or {}).get("o:id")
+    if current == template_id and (resource_class_id is None or current_class == resource_class_id):
+        return False
+    put_body = {k: v for k, v in item_body.items() if not str(k).startswith("@")}
+    put_body["o:resource_template"] = {"o:id": template_id}
+    if resource_class_id is not None:
+        put_body["o:resource_class"] = {"o:id": resource_class_id}
+    put = session.put(
+        url,
+        headers={"Accept": "application/ld+json", "Content-Type": "application/json"},
+        json=put_body,
+        timeout=120,
+    )
+    if not put.ok:
+        raise RuntimeError(
+            f"PUT item {item_id} resource template failed ({put.status_code}): {put.text[:800]}"
+        )
+    return True

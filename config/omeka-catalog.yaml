@@ -9,6 +9,8 @@ api:
   # Local test E2E may override in a dev-only omeka-catalog overlay if anonymous browse is required.
   default_is_public: false
   item_set_title: Press and Marketing Materials
+  # Template (and its class) for new press items; an item that already has a template keeps it.
+  resource_template_label: Press and Marketing Material
 
 # S3-backed BagIt DIP media (OmekaDipViewer).
 external_dip:

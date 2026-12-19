@@ -148,7 +148,12 @@ def require_omeka_api_config(catalog_cfg: dict) -> dict:
     from config_require import require_bool, require_dict, require_str
 
     api = require_dict(catalog_cfg, "api", where="omeka-catalog.yaml")
+    template = api.get("resource_template_label")
+    if template is not None and not isinstance(template, str):
+        raise ValueError("omeka-catalog.yaml api.resource_template_label must be a string")
     return {
+        # Template for new press items; unset = none (dumps take theirs from dump_catalog).
+        "resource_template_label": (template or "").strip() or None,
         "base_url": require_str(api, "base_url", where="omeka-catalog.yaml api"),
         "credentials_file": require_str(api, "credentials_file", where="omeka-catalog.yaml api"),
         "site_slug": require_str(api, "site_slug", where="omeka-catalog.yaml api"),
