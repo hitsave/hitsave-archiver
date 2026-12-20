@@ -214,7 +214,8 @@ def test_queue_counts_by_moby_status() -> None:
     counts = queue_counts(lambda: conn, {1, 2})
     assert counts == {"ok": 3, "no_match": 2, "(none)": 1, "": 6}
     sql, args = conn.queries[0]
-    assert "status = 'complete'" in sql and "omeka_item_id = ANY(%s)" in sql
+    assert "status IN ('complete', 'quarantine')" in sql and "omeka_item_id = ANY(%s)" in sql
+    assert "HAVING bool_or(f.status = 'complete')" in sql  # a record with no complete bag isn't queued
     assert "min(f.id)" in sql  # an item with several bags counts once
     # A subquery tied to the outer row scans the whole table once per record (16 s a page in production).
     assert "game_ingest.omeka_item_id" not in sql
@@ -451,3 +452,15 @@ def test_review_page_hides_the_moby_title_button_without_a_match() -> None:
 
 def test_review_page_offers_the_moby_title_for_incomplete_matches() -> None:
     assert _title_form(_page(row=dict(ROW, moby_status="incomplete", moby_title="Other"))) is not None
+
+
+def test_review_page_names_quarantined_packages_that_publishing_leaves_out() -> None:
+    bad = {"game_key": "press-foo-old", "source_path": "/x/Foo_Concept", "block_reason": "not_press_material"}
+    page = _page(row=dict(ROW, status="quarantine"), quarantined=[bad])
+    assert "1 quarantined package" in page and "Publishing leaves it out." in page
+    assert "/item?key=press-foo-old" in page and "not_press_material" in page
+    assert "Publish and next" in page
+
+
+def test_review_page_without_quarantined_packages_has_no_package_note() -> None:
+    assert "quarantined package" not in _page()

@@ -53,3 +53,26 @@ def test_quarantine_carries_return_to_through_confirm_and_result() -> None:
     assert "Back to the review queue" in done
     evil = dict(form, return_to=["https://evil.example"])
     assert 'name="return_to" value=""' in render_quarantine_page(form=evil, status_config={}).decode()
+
+
+def test_page_title_says_package_when_others_stay() -> None:
+    from catalog_quarantine import _page_title
+
+    packages = [{"game_key": "a", "status": "complete"}, {"game_key": "b", "status": "complete"}]
+    assert _page_title({"package": ["b"]}, packages) == "Quarantine a package"
+    assert _page_title({"package": ["a", "b"]}, packages) == "Quarantine a catalog record"
+    assert _page_title({}, [{"game_key": "a", "status": "complete"}]) == "Quarantine a catalog record"
+
+
+def test_result_summary_says_what_happened_to_the_record() -> None:
+    import json
+
+    from catalog_quarantine import result_summary
+
+    kept = json.dumps({"game_keys": ["b"], "omeka_items_hidden": [], "omeka_items_kept": [27878]})
+    assert result_summary(kept) == (
+        "Quarantined 1 package. Catalog record 27878 keeps its other packages, and whether it is public "
+        "didn't change.")
+    whole = json.dumps({"game_keys": ["a", "b"], "omeka_items_hidden": [1234], "omeka_items_kept": []})
+    assert result_summary(whole) == "Quarantined 2 packages. Catalog record 1234 is now hidden from the public site."
+    assert result_summary("not json") == ""

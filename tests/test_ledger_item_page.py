@@ -303,3 +303,22 @@ def test_item_page_gives_up_with_the_retry_job() -> None:
     from item_page import RETRY_GIVES_UP_AFTER
 
     assert RETRY_GIVES_UP_AFTER == catalog_registration.MAX_ATTEMPTS
+
+
+def test_quarantined_package_keeps_record_publish_while_another_package_is_complete() -> None:
+    # Battle Fantasia (item 27878): one bad package quarantined before the record was published.
+    row = _row(status="quarantine", block_reason="not_press_material")
+    page = render_item_page(row, admin_base=ADMIN, site_base=SITE, is_public=False, status_config={},
+                            record_complete_packages=1).decode()
+    assert 'action="/visibility"' in page and ">Publish</button>" in page
+    assert "Record: Omeka item <strong>1234</strong>" in page
+    assert "This package: <strong>quarantined</strong>" in page
+    assert "The record's other package stays as it is." in page
+
+
+def test_record_whose_only_package_is_quarantined_has_no_publish() -> None:
+    row = _row(status="quarantine", block_reason="not_press_material")
+    page = render_item_page(row, admin_base=ADMIN, site_base=SITE, is_public=False, status_config={},
+                            record_complete_packages=0).decode()
+    assert "/visibility" not in page
+    assert "other package" not in page

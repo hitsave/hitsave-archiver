@@ -93,7 +93,8 @@ def _visibility_form(item_id: int, game_key: str, *, make_public: bool) -> str:
 
 
 def _catalog_panel(
-    row: dict[str, Any], *, admin_base: str, site_base: str, is_public: bool | None, is_admin: bool
+    row: dict[str, Any], *, admin_base: str, site_base: str, is_public: bool | None, is_admin: bool,
+    record_complete_packages: int = 0,
 ) -> str:
     item_id = row.get("omeka_item_id")
     game_key = str(row.get("game_key") or "")
@@ -119,20 +120,27 @@ def _catalog_panel(
     ref = urlencode({"omeka_ref": str(item_id)})
     admin = html.escape(f"{admin_base}/item/{item_id}/show")
     public = html.escape(ark_url(site_base, item_id))
+    package_line = ""
     if status == "quarantine":
-        # No Publish button here: an admin releases the package first, then someone reviews it.
-        forms = ""
-        quarantine = (
-            f'<p>Quarantined: <code>{html.escape(str(row.get("block_reason") or "no reason recorded"))}</code>.</p>'
-            + release_html(row, is_admin=is_admin)
-        )
+        # Publishing the record never includes a quarantined package (set-omeka-visibility.py), so the
+        # record keeps its Publish/Hide while it has another complete package. With none, an admin
+        # releases this one first.
+        if not record_complete_packages:
+            forms = ""
+        reason = html.escape(str(row.get("block_reason") or "no reason recorded"))
+        package_line = f"<p>This package: <strong>quarantined</strong> · <code>{reason}</code></p>"
+        n = record_complete_packages
+        others = ("" if not n else "The record's other package stays as it is." if n == 1
+                  else f"The record's other {n} packages stay as they are.")
+        quarantine = (f'<p class="muted">{others}</p>' if others else "") + release_html(row, is_admin=is_admin)
     else:
         quarantine = f'<a class="link-danger" href="/quarantine?{ref}">Quarantine…</a>'
         if status == "complete" and not row.get("disc_contents_media_id"):
             move = html.escape("/move?" + urlencode({"key": game_key}))
             quarantine = f'<a href="{move}">Move to another item…</a> {quarantine}'
     return f"""<div class="panel"><h2>Catalog record</h2>
-<p>Omeka item <strong>{item_id}</strong> · {state}</p>
+<p>Record: Omeka item <strong>{item_id}</strong> · {state}</p>
+{package_line}
 <p class="actions-row"><a href="{admin}" target="_blank" rel="noopener">Omeka admin ↗</a>
 <a href="{public}" target="_blank" rel="noopener">Public page ↗</a>
 <a href="/correct?{ref}">Correct metadata</a></p>
@@ -206,6 +214,7 @@ def render_item_page(
     restore_panel: str = "",
     is_admin: bool = False,
     packages_panel: str = "",
+    record_complete_packages: int = 0,
 ) -> bytes:
     game_key = str(row.get("game_key") or "")
     copy_line = (f'<p class="muted">{html.escape(second_copy_line(second_copy))}</p>'
@@ -214,7 +223,8 @@ def render_item_page(
     inner = f"""<p><code>{html.escape(game_key)}</code> · {status_badge(row.get("status"))}
  · updated {html.escape(fmt_ts(row.get("updated_at")))}</p>
 {copy_line}
-{_catalog_panel(row, admin_base=admin_base, site_base=site_base, is_public=is_public, is_admin=is_admin)}
+{_catalog_panel(row, admin_base=admin_base, site_base=site_base, is_public=is_public, is_admin=is_admin,
+                record_complete_packages=record_complete_packages)}
 {packages_panel}
 {_problems_panel(row)}
 {render_damaged_panel(row, is_public=is_public)}

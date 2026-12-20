@@ -291,6 +291,8 @@ def main() -> None:
                 "block_reason": args.reason,
                 "error_message": note,
                 "omeka_hidden_ids": hidden,
+                "omeka_items_hidden": items,
+                "omeka_items_kept": sorted(keep_items),
                 "omeka_media_deleted": deleted,
                 "staff_uris_rebuilt_on_items": rebuilt,
             },

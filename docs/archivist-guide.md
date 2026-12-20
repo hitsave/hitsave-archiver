@@ -399,6 +399,12 @@ from its catalog record, so nobody sees it there, staff included. The record and
 stay as they are. If you quarantine the whole record or its last package, the record disappears from
 the public site too.
 
+A private record keeps its place in Review → Hidden records after you quarantine one of its
+packages, and the review card lists the quarantined package. The quarantined package's item page
+still has the record's **Publish** button while the record has another complete package, so you
+can quarantine the bad package first and then publish the record. Publishing never includes a
+quarantined package.
+
 The package itself stays on Wasabi, and the ledger keeps its row, so a release can put it back.
 A disc with a disc-contents package is the exception: its packages stay on the record, hidden.
 

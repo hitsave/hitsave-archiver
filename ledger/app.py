@@ -293,6 +293,8 @@ def render_review(qs: dict[str, list[str]]) -> bytes | str:
         row=row, item=item, counts=counts, moby=moby, status_config=CONFIG, admin_base=ADMIN, site_base=SITE,
         tabs=review_tab_links(held_packages_count(), active="records"),
         bags=bags_on_item(connect, int(row["omeka_item_id"])),
+        quarantined=[r for r in item_packages.packages_on_item(connect, int(row["omeka_item_id"]))
+                     if r.get("status") == "quarantine"],
     )
 
 
@@ -848,9 +850,12 @@ class Handler(BaseHTTPRequestHandler):
                     total_bytes=int(row.get("total_bytes") or 0),
                 )
             packages_html = ""
+            record_complete = 0
             if item_id:
+                on_item = item_packages.packages_on_item(connect, int(item_id))
+                record_complete = sum(1 for r in on_item if r.get("status") == "complete")
                 packages_html = item_packages.render_packages_panel(
-                    item_packages.packages_on_item(connect, int(item_id)), item_id=int(item_id),
+                    on_item, item_id=int(item_id),
                     current_key=game_key, hidden_media=HIDDEN_PACKAGES.ids(), item_public=is_public,
                     is_admin=is_admin,
                 )
@@ -858,7 +863,7 @@ class Handler(BaseHTTPRequestHandler):
                 render_item_page(
                     row, admin_base=ADMIN, site_base=SITE, is_public=is_public, status_config=CONFIG,
                     second_copy=second_copy, restore_panel=restore_html, is_admin=is_admin,
-                    packages_panel=packages_html,
+                    packages_panel=packages_html, record_complete_packages=record_complete,
                 )
             )
             return
