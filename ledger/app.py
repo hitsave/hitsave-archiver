@@ -69,7 +69,7 @@ from filters import filter_banner, flag_chip, parse_filters, status_chip  # noqa
 from restore_panel import Store as RestoreStore  # noqa: E402
 from restore_panel import handle_restore_post, render_restore_panel, render_restores_page  # noqa: E402
 from formatting import error_cell, fmt_ts, item_href, moby_badge, problem_text, status_badge
-from notice import render_notice, safe_return_path, visibility_message, with_notice
+from notice import local_or_empty, render_notice, safe_return_path, visibility_message, with_notice
 from disc_contents_review import pending as disc_contents_pending
 from disc_contents_review import recent as disc_contents_recent
 from disc_contents_review import render_disc_contents_page, run_decision
@@ -105,6 +105,7 @@ from windmill_client import (
     windmill_api_settings,
     windmill_job_ui_url,
 )
+import item_packages
 import package_move
 
 
@@ -846,10 +847,18 @@ class Handler(BaseHTTPRequestHandler):
                     is_admin=is_admin, has_copy=second_copy is not None,
                     total_bytes=int(row.get("total_bytes") or 0),
                 )
+            packages_html = ""
+            if item_id:
+                packages_html = item_packages.render_packages_panel(
+                    item_packages.packages_on_item(connect, int(item_id)), item_id=int(item_id),
+                    current_key=game_key, hidden_media=HIDDEN_PACKAGES.ids(), item_public=is_public,
+                    is_admin=is_admin,
+                )
             self._send_html(
                 render_item_page(
                     row, admin_base=ADMIN, site_base=SITE, is_public=is_public, status_config=CONFIG,
                     second_copy=second_copy, restore_panel=restore_html, is_admin=is_admin,
+                    packages_panel=packages_html,
                 )
             )
             return
@@ -1052,6 +1061,32 @@ class Handler(BaseHTTPRequestHandler):
             self.send_response(303)
             self.send_header("Location", with_notice("/disc-contents", kind, msg))
             self.end_headers()
+            return
+        if path == "/item/packages/visibility":
+            row, item_id, make_public, error = item_packages.check_package_visibility(
+                form, fetch_row=lambda key: fetch_item(connect, key))
+            asked_key = (form.get("game_key") or [""])[0].strip()
+            back = local_or_empty((form.get("return_to") or [""])[0]) or (item_href(asked_key) if asked_key else "/")
+            if row is None:
+                self._redirect(with_notice(back, "fail", error))
+                return
+            game_key = str(row["game_key"])
+            code, output = run_visibility(str(item_id), is_public=make_public, game_key=game_key)
+            audit("publish-package" if make_public else "hide-package", user, omeka_ref=str(item_id),
+                  game_key=game_key, exit=str(code))
+            if code == 0:
+                # Reach the panel and the review queue now, not at the next reload of the hidden list.
+                media = int(row["omeka_media_id"])
+                HIDDEN_PACKAGES.mark_public(media) if make_public else HIDDEN_PACKAGES.mark_private(media)
+                kind = "ok"
+                msg = (f"Published the package {game_key}." if make_public
+                       else f"Hid the package {game_key} from the public site.")
+            else:
+                print(output, flush=True)
+                kind = "fail"
+                msg = (f"Couldn't {'publish' if make_public else 'hide'} the package. "
+                       + (output.splitlines()[-1] if output else "See the ledger log."))
+            self._redirect(with_notice(back, kind, msg))
             return
         if path in ("/review/packages/publish", "/review/packages/reject"):
             omeka_ref = (form.get("omeka_ref") or [""])[0].strip()

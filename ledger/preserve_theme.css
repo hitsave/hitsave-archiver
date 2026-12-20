@@ -931,3 +931,19 @@ ol.job-steps li.failed {
     animation: none;
   }
 }
+
+/* Item page: Packages on this record (item_packages.py). */
+.packages-table td.num,
+.packages-table th.num {
+  text-align: right;
+  white-space: nowrap;
+}
+
+.packages-table td.actions-cell {
+  white-space: nowrap;
+}
+
+.packages-table td.actions-cell .inline-form {
+  display: inline-block;
+  margin-right: 0.5rem;
+}
