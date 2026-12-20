@@ -12,7 +12,7 @@ FIELDS = ("title", "alternative_title", "moby_url", "description", "developer", 
 FIELD_LABELS = {
     "title": "Title",
     "alternative_title": "Alternative titles",
-    "moby_url": "MobyGames URL",
+    "moby_url": "MobyGames links",
     "description": "Description",
     "developer": "Developers",
     "publisher": "Publishers",
@@ -53,11 +53,37 @@ def _literals(item: dict, term: str) -> list[str]:
 
 
 def _moby_url(item: dict) -> str:
+    """The item's MobyGames links, one per line, "Label: URL" when the link has a label."""
+    lines = []
     for row in item.get("bibo:uri") or []:
         uri = str((row or {}).get("@id") or "").strip() if isinstance(row, dict) else ""
         if uri and not uri.startswith("s3://") and "mobygames.com" in uri.casefold():
-            return uri
-    return ""
+            label = " ".join(str(row.get("o:label") or "").split())
+            lines.append(f"{label}: {uri}" if label and label != uri else uri)
+    return "\n".join(lines)
+
+
+_URL = re.compile(r"https?://\S+", re.IGNORECASE)
+
+
+def moby_links(text: str) -> list[tuple[str, str]]:
+    """(label, url) for each line of the MobyGames box: "Wii: https://…" or a bare URL.
+
+    Same rules as scripts/moby_omeka_fields.parse_moby_links, which does the write. Raises
+    ValueError naming the line that has no MobyGames URL."""
+    links: list[tuple[str, str]] = []
+    for line in (text or "").replace("\r", "\n").split("\n"):
+        if not line.strip():
+            continue
+        match = _URL.search(line)
+        url = match.group(0).rstrip(".,;)") if match else ""
+        if "mobygames.com" not in url.casefold():
+            raise ValueError(f"This line has no MobyGames URL: “{line.strip()}”. Put one link on each line, "
+                             "optionally after its version, like “Wii: https://www.mobygames.com/game/…”.")
+        label = " ".join(line[: match.start()].split()).rstrip(":|-–— ").strip()
+        if url not in [u for _, u in links]:
+            links.append((label, url))
+    return links
 
 
 def _normalize(field: str, value: str) -> str:
@@ -66,6 +92,11 @@ def _normalize(field: str, value: str) -> str:
         return ", ".join(p.strip() for p in re.split(r"[,;]", text) if p.strip())
     if field == "alternative_title":  # one per line: a title can contain commas
         return "\n".join(" ".join(line.split()) for line in text.split("\n") if line.strip())
+    if field == "moby_url":
+        try:
+            return "\n".join(f"{label}: {url}" if label else url for label, url in moby_links(text))
+        except ValueError:
+            return "\n".join(" ".join(line.split()) for line in text.split("\n") if line.strip())
     return text
 
 
@@ -96,6 +127,12 @@ def plan_changes(
             if after:
                 errors.append("Either enter a new MobyGames URL or tick Remove the MobyGames match, not both.")
             continue
+        if field == "moby_url" and after:
+            try:
+                moby_links(after)
+            except ValueError as exc:
+                errors.append(str(exc))
+                continue
         if not after:
             if field in _EMPTY_ERRORS:
                 errors.append(_EMPTY_ERRORS[field])

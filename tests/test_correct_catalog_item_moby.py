@@ -144,3 +144,39 @@ def test_new_moby_url_updates_every_bag_on_the_item(omeka, monkeypatch) -> None:
     _main(monkeypatch, "--moby-url", URL)
     assert set_to == ["right-game-01", "right-game-current-01"]
     assert patched == ["right-game-01", "right-game-current-01"]
+
+
+WII, PSP, DS = (f"https://www.mobygames.com/game/{n}/bomberman-land/" for n in (101, 102, 103))
+
+
+def test_several_labelled_links_one_per_version(omeka, monkeypatch) -> None:
+    # Bomberman Land (item 28392) holds Wii, PSP and DS press material.
+    games = {WII: (["Hudson Soft"], ["Hudson Soft", "Rising Star Games"]),
+             PSP: (["Hudson Soft"], ["Hudson Entertainment"]),
+             DS: (["Racjin"], ["Hudson Soft"])}
+    seen = []
+    def lookup(url):
+        seen.append(url)
+        dev, pub = games[url]
+        return {"moby_game_id": int(url.split("/")[4]), "moby_title": "Bomberman Land", "developers": dev, "publishers": pub}
+    monkeypatch.setattr(cc, "moby_game_for_url", lookup)
+    _main(monkeypatch, "--moby-url", f"Wii: {WII}\nPSP {PSP}\n\nDS – {DS}\n")
+    assert seen == [WII, PSP, DS]
+    rows = omeka["updates"]["bibo:uri"]
+    assert [(r.get("o:label"), r["@id"]) for r in rows] == [("Wii", WII), ("PSP", PSP), ("DS", DS)]
+    assert _names(omeka["updates"], "dcterms:creator") == ["Hudson Soft", "Racjin"]
+    assert _names(omeka["updates"], "dcterms:publisher") == ["Hudson Soft", "Rising Star Games", "Hudson Entertainment"]
+
+
+def test_the_first_link_is_the_ledger_match(omeka, ledger, monkeypatch) -> None:
+    monkeypatch.setattr(cc, "moby_game_for_url", lambda url: {"moby_game_id": int(url.split("/")[4]), "moby_title": "B"})
+    _main(monkeypatch, "--moby-url", f"PSP: {PSP}\nWii: {WII}")
+    (key, game), = ledger
+    assert game["moby_game_id"] == 102 and game["moby_url"] == PSP
+
+
+def test_a_line_without_a_mobygames_url_is_refused(omeka, monkeypatch) -> None:
+    with pytest.raises(SystemExit, match="not a MobyGames URL"):
+        _main(monkeypatch, "--moby-url", f"Wii: {WII}\nDS: https://example.com/ds")
+    with pytest.raises(SystemExit, match="no URL"):
+        _main(monkeypatch, "--moby-url", "Wii only")

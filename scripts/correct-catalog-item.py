@@ -24,7 +24,7 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 CONFIG_ROOT = Path(__import__("os").environ.get("HITSAVE_CONFIG_ROOT", str(REPO_ROOT / "config")))
 sys.path.insert(0, str(REPO_ROOT / "scripts"))
 
-from moby_omeka_fields import moby_bibo_uri_rows, public_bibo_uri_rows_without_moby  # noqa: E402
+from moby_omeka_fields import moby_bibo_uri_rows, parse_moby_links, public_bibo_uri_rows_without_moby  # noqa: E402
 from moby_web_search import moby_game_id_from_url  # noqa: E402
 from omeka_catalog_common import load_register_dip_omeka_api  # noqa: E402
 from press_material_description import press_material_description  # noqa: E402
@@ -211,6 +211,21 @@ def lookup_moby_game(url: str) -> dict | None:
         return None
 
 
+def merge_moby_games(games: list[dict]) -> dict | None:
+    """One match from several MobyGames pages (one per version of the game): the first page's
+    game, with every page's developers and publishers, in order and without repeats."""
+    if not games:
+        return None
+    merged = dict(games[0])
+    for role in ("developers", "publishers"):
+        names: list[str] = []
+        for game in games:
+            names += [n for n in game.get(role) or [] if n not in names]
+        if names:
+            merged[role] = names
+    return merged
+
+
 def names_from_moby(
     game: dict | None,
     *,
@@ -383,7 +398,8 @@ def main() -> None:
     )
     parser.add_argument(
         "--moby-url",
-        help="MobyGames game page URL (public bibo:uri). Also sets dcterms:creator and dcterms:publisher "
+        help="MobyGames game page URLs (public bibo:uri), one per line, each optionally labelled "
+        "(\"Wii: https://…\"). They replace the item's MobyGames links. Also sets dcterms:creator and dcterms:publisher "
         "to the game's developers and publishers on MobyGames, unless --developer / --publisher "
         "(or their --clear- flags) are given",
     )
@@ -440,6 +456,12 @@ def main() -> None:
     title = (args.title or "").strip() or None
     alternative_titles = [t.strip() for t in args.alternative_title or [] if t.strip()] or None
     moby_url = (args.moby_url or "").strip() or None
+    try:
+        moby_links = parse_moby_links(moby_url or "")
+    except ValueError as exc:
+        raise SystemExit(f"--moby-url: {exc}") from None
+    # The first link is the record's main MobyGames game: the ledger match and the bags name it.
+    first_moby_url = moby_links[0][1] if moby_links else None
     description: str | None = None
     if args.description is not None:
         description = (args.description or "").strip()
@@ -508,10 +530,11 @@ def main() -> None:
 
     moby_game = None
     if moby_url is not None and not args.clear_moby_url:
-        steps.step("Looking up the MobyGames page")
-        moby_game = lookup_moby_game(moby_url)
+        steps.step("Looking up the MobyGames page" if len(moby_links) == 1 else
+                   f"Looking up {len(moby_links)} MobyGames pages")
+        moby_game = merge_moby_games([g for _, url in moby_links if (g := lookup_moby_game(url)) is not None])
         if moby_game is not None:
-            moby_game = {**moby_game, "moby_url": moby_url, "moby_match_source": "staff_correction"}
+            moby_game = {**moby_game, "moby_url": first_moby_url, "moby_match_source": "staff_correction"}
         developers, publishers = names_from_moby(
             moby_game, developers=developers, publishers=publishers,
             clear_developer=clear_developer, clear_publisher=clear_publisher,
@@ -568,7 +591,7 @@ def main() -> None:
     if patches_bags:
         n = len(ledgers)
         steps.step(f"Updating the catalog copy in {'the package' if n == 1 else f'{n} packages'} on Wasabi")
-    summary["wasabi"] = _sync_bags(args, ledgers, item_before, title=title, moby_url=moby_url,
+    summary["wasabi"] = _sync_bags(args, ledgers, item_before, title=title, moby_url=first_moby_url,
                                    former_title=former_title)
     # Windmill returns a bash script's last stdout line as the job result: keep this one line, last.
     print(json.dumps(summary, ensure_ascii=False))

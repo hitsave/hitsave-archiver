@@ -7,7 +7,7 @@ import time
 from typing import Any, Callable
 from urllib.parse import urlencode
 
-from correct_review import FIELDS, current_values
+from correct_review import FIELDS, current_values, moby_links
 from damaged_panel import render_damaged_panel_bags
 from package_review import bag_folder, bag_line
 from formatting import ark_url, item_href, moby_badge, status_badge
@@ -263,6 +263,13 @@ def _moby_title_block(row: dict[str, Any], cur: dict[str, str], item_id: int, he
 </form>"""
 
 
+def _links(text: str) -> list[tuple[str, str]]:
+    try:
+        return moby_links(text)
+    except ValueError:
+        return []
+
+
 def _packages_block(bags: list[dict[str, Any]] | None, quarantined: list[dict[str, Any]] | None = None) -> str:
     """The record's packages, when it has more than one: publishing makes the complete ones public and
     leaves quarantined ones out."""
@@ -311,12 +318,11 @@ def render_review_page(
         desc = cur["description"]
         if len(desc) > DESCRIPTION_MAX:
             desc = desc[:DESCRIPTION_MAX] + "…"
-        moby_link = (
-            f'<a href="{html.escape(cur["moby_url"])}" target="_blank" rel="noopener">'
-            f"{html.escape(cur['moby_url'])} ↗</a>"
-            if cur["moby_url"]
-            else '<span class="muted">none</span>'
-        )
+        moby_link = " · ".join(
+            f'{html.escape(label) + ": " if label else ""}<a href="{html.escape(url)}" target="_blank" '
+            f'rel="noopener">{html.escape(url)} ↗</a>'
+            for label, url in _links(cur["moby_url"])
+        ) or '<span class="muted">none</span>'
         title = cur["title"] or key
         details = f"""<table class="kv review-kv"><tbody>
 <tr><th scope="row">MobyGames</th><td>{moby_badge(row.get("moby_status"))} {moby_link}
