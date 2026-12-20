@@ -22,6 +22,7 @@ from catalog_correct import (
     run_correction,
 )
 from catalog_quarantine import SCRIPT as QUARANTINE_SCRIPT
+from catalog_quarantine import STAFF_URIS_SCRIPT
 from catalog_quarantine import (
     needs_confirmation as needs_quarantine_confirmation,
     packages_to_quarantine,
@@ -882,6 +883,9 @@ class Handler(BaseHTTPRequestHandler):
                 fetch_row=lambda key: fetch_item(connect, key),
                 fetch_is_public=fetch_item_is_public,
                 audit=lambda **fields: audit("release-quarantine", user, **fields),
+                refresh_uris=lambda item_id: run_quarantine(
+                    ["python", str(STAFF_URIS_SCRIPT), "--item", str(item_id)]
+                )[0] == 0,
             )
             if released is not None:
                 # Reach the review queues now, not at the next reload of the hidden lists.
