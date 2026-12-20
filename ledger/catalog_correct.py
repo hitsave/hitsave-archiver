@@ -15,6 +15,7 @@ from correct_review import (
     Change,
     changed_since,
     current_values,
+    old_title_to_keep,
     plan_changes,
     side_effects,
     windmill_args,
@@ -157,6 +158,8 @@ before anything is saved.</p>
 {_hidden("return_to", values.get("return_to", ""))}
 {origs}
 {text("title", "Title")}
+<label class="field">Alternative titles <span class="hint-inline">(other names people search for; one per line; empty the box to remove them all)</span>
+<textarea name="alternative_title" rows="3">{html.escape(values.get("alternative_title", ""))}</textarea></label>
 {text("moby_url", "MobyGames URL", "(the right game's page on mobygames.com)")}
 {checkbox("clear_moby", values.get("clear_moby") in _TRUE,
           "Remove the MobyGames match <span class=\"hint-inline\">(the archive linked the wrong game; "
@@ -216,6 +219,14 @@ def render_correct_review(
     )
     summary = values.get("correction_summary", "").strip()
     notes = f"<p>Correction summary: {html.escape(summary)}</p>" if summary else ""
+    old_title = old_title_to_keep(changes, values.get("alternative_title", ""))
+    keep_title = (
+        f"<p>Searches for “{html.escape(old_title)}” may stop finding this record. "
+        '<button type="submit" name="step" value="keep_title" class="btn-secondary">'
+        "Keep the old title as an alternative title</button></p>"
+        if old_title
+        else ""
+    )
     carried = [_hidden("omeka_ref", str(item_id))]
     carried += [_hidden(f, values.get(f, "")) for f in FIELDS]
     carried += [_hidden(f"orig_{f}", orig.get(f, "")) for f in FIELDS]
@@ -232,6 +243,7 @@ def render_correct_review(
 {notes}
 <form method="post" action="/correct">
 {''.join(carried)}
+{keep_title}
 <div class="actions"><button type="submit" name="step" value="apply" data-live-job="Applying…">Apply correction</button>
 <button type="submit" name="step" value="edit" class="btn-secondary">Back to edit</button>
 <a href="{html.escape(_cancel_href(values, hint))}">Cancel</a></div>
@@ -429,6 +441,9 @@ def correct_post(
     clear_moby = values["clear_moby"] in _TRUE
     execute = values["execute"] == "true"
     changes, errors = plan_changes(fresh, values, clear_moby=clear_moby)
+    if step == "keep_title" and (old_title := old_title_to_keep(changes, values["alternative_title"])):
+        values["alternative_title"] = f"{values['alternative_title']}\n{old_title}".strip()
+        changes, errors = plan_changes(fresh, values, clear_moby=clear_moby)
     if errors:
         return back_to_form(errors=errors)
 

@@ -25,6 +25,14 @@ schema:
   $schema: https://json-schema.org/draft/2020-12/schema
   type: object
   properties:
+    alternative_title:
+      type: string
+      description: dcterms:alternative — other names people search for, one per line;
+        replaces the ones on the item
+    clear_alternative_title:
+      type: boolean
+      description: Clear all dcterms:alternative values
+      default: false
     description:
       type: string
       description: Override dcterms:description only when non-empty; leave unset when
