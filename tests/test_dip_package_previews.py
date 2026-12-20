@@ -2,8 +2,10 @@
 from __future__ import annotations
 
 import json
+import shutil
 from pathlib import Path
 
+import pytest
 from PIL import Image
 
 # Scripts live on path in CI via package layout; import from repo root.
@@ -235,3 +237,45 @@ def test_refresh_keeps_the_contact_sheet_kind() -> None:
     new = {"grid": {"f4": "g4"}, "gallery_file_keys": ["f4"]}
     merged = merge_foreign_previews(old, new, ["menu"])
     assert merged["dvd_menu_kind"] == "contact_sheet" and merged["gallery_file_keys"] == ["menu", "f4"]
+
+
+def _write_pdf(path: Path) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    Image.new("RGB", (300, 400), color=(20, 120, 200)).save(path, "PDF")
+
+
+needs_pdftoppm = pytest.mark.skipif(shutil.which("pdftoppm") is None, reason="poppler-utils not installed")
+
+
+@needs_pdftoppm
+def test_pdf_only_package_gets_first_page_thumb_and_browse(tmp_path: Path) -> None:
+    _write_pdf(tmp_path / "data" / "Press Release.pdf")
+    manifest = write_hitsave_previews(tmp_path, package_id="pdf-pkg")
+    assert manifest is not None
+    assert manifest["document_file_keys"] == ["f0"]
+    assert manifest["gallery_file_keys"] == []  # a PDF page is never a gallery image
+    assert (tmp_path / manifest["grid"]["f0"]).is_file()
+    assert set(manifest["browse"]) == {"medium", "square"}
+
+
+@needs_pdftoppm
+def test_pdf_page_next_to_images_keeps_image_browse(tmp_path: Path) -> None:
+    _write_min_jpeg(tmp_path / "data" / "a.jpg")
+    _write_pdf(tmp_path / "data" / "b.pdf")
+    manifest = write_hitsave_previews(tmp_path, package_id="mixed-pkg")
+    assert manifest["gallery_file_keys"] == ["f0"]
+    assert manifest["document_file_keys"] == ["f1"]
+    assert set(manifest["grid"]) == {"f0", "f1"}
+
+
+def test_pdf_pages_off_leaves_pdf_only_package_without_previews(tmp_path: Path) -> None:
+    _write_pdf(tmp_path / "data" / "manual.pdf")
+    assert write_hitsave_previews(tmp_path, package_id="dump-pkg", pdf_pages=False) is None
+
+
+def test_unrenderable_pdf_gives_no_previews(tmp_path: Path) -> None:
+    bad = tmp_path / "data" / "broken.pdf"
+    bad.parent.mkdir(parents=True)
+    bad.write_bytes(b"%PDF-1.4 not really a pdf")
+    assert write_hitsave_previews(tmp_path, package_id="bad-pdf") is None
+    assert not list((tmp_path / "metadata").rglob("*.jpg"))

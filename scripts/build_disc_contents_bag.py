@@ -181,7 +181,8 @@ def build_contents_bag(extract_dir: Path, bag_dir: Path, *, source: dict, decisi
             rec["integrity"] = checked.record()
             integrity[rec["path"]] = checked
 
-    manifest = write_hitsave_previews(bag_dir, package_id=source["package_id"], config=cfg) or {
+    # pdf_pages=False: the loop below adds the PDF first pages that extraction already rendered.
+    manifest = write_hitsave_previews(bag_dir, package_id=source["package_id"], config=cfg, pdf_pages=False) or {
         "manifest_version": MANIFEST_VERSION, "package_id": source["package_id"], "browse": {},
         "grid": {}, "display": {}, "files": {}, "gallery_file_keys": [],
     }

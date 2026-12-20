@@ -181,6 +181,7 @@ def apply_to_wasabi(
     *,
     ingest_config_path: Path,
     s3=None,
+    ingest_kind: str = "dump",
 ) -> None:
     """Upload preview files (verified), then a tagmanifest with only their lines changed."""
     wasabi, _ = load_wasabi_settings(ingest_config_path)
@@ -188,7 +189,7 @@ def apply_to_wasabi(
     if s3 is None:
         creds = load_yaml(resolve_config_path(str(wasabi["credentials_file"]), config_root))
         s3 = make_s3_client(wasabi, creds)
-    bucket = resolve_wasabi_bucket(wasabi, "dump")
+    bucket = resolve_wasabi_bucket(wasabi, ingest_kind)
     root = wasabi_unpacked_prefix(package_storage_prefix)
     verify = require_bool(wasabi, "verify_upload", where="ingest.yaml wasabi")
 
