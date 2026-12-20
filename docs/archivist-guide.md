@@ -222,6 +222,8 @@ To fix a title or other details:
 
 2. Change only what's wrong. Fields you leave as they are stay unchanged.
    - **Title**
+   - **Alternative titles**: other names people search for, such as an old spelling, one per line.
+     To remove them all, empty the box.
    - **MobyGames URL**: the address of the right game on [MobyGames](https://www.mobygames.com).
      It replaces the MobyGames link the record has now. The developers and publishers then change
      to the ones MobyGames lists for that game, unless you change them here too. The ledger's MobyGames match, with its title and release date,
@@ -239,7 +241,8 @@ To fix a title or other details:
 5. Leave **Update the package's details on Wasabi when the title or MobyGames link changes** ticked,
    so the copy of the details stored with the package on Wasabi matches the catalog.
 6. Click **Review changes**. The next page lists each change as **Now** and **After**, and anything
-   else that will happen. Click **Back to edit** to fix something.
+   else that will happen. Click **Back to edit** to fix something. If you changed the title, click
+   **Keep the old title as an alternative title** so that searches for it still find the record.
 7. Click **Apply correction**. Under the button, the ledger shows each step as the correction
    runs, such as **Step 2 of 4: Updating the record in Omeka**, and then the result. It usually
    takes under a minute. You can leave the page: the correction carries on.

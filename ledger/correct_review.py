@@ -8,9 +8,10 @@ import re
 from dataclasses import dataclass
 from typing import Any
 
-FIELDS = ("title", "moby_url", "description", "developer", "publisher", "donor")
+FIELDS = ("title", "alternative_title", "moby_url", "description", "developer", "publisher", "donor")
 FIELD_LABELS = {
     "title": "Title",
+    "alternative_title": "Alternative titles",
     "moby_url": "MobyGames URL",
     "description": "Description",
     "developer": "Developers",
@@ -19,8 +20,8 @@ FIELD_LABELS = {
 }
 _NAME_FIELDS = ("developer", "publisher", "donor")
 _MOBY_NAME_FIELDS = ("developer", "publisher")  # what a MobyGames match brings
-_TERMS = {"description": "dcterms:description", "developer": "dcterms:creator", "publisher": "dcterms:publisher",
-          "donor": "dcterms:provenance"}
+_TERMS = {"alternative_title": "dcterms:alternative", "description": "dcterms:description",
+          "developer": "dcterms:creator", "publisher": "dcterms:publisher", "donor": "dcterms:provenance"}
 _EMPTY_ERRORS = {
     "title": "The title can't be empty; type the corrected title.",
     "description": (
@@ -63,6 +64,8 @@ def _normalize(field: str, value: str) -> str:
     text = str(value or "").replace("\r\n", "\n").replace("\r", "\n").strip()
     if field in _NAME_FIELDS:
         return ", ".join(p.strip() for p in re.split(r"[,;]", text) if p.strip())
+    if field == "alternative_title":  # one per line: a title can contain commas
+        return "\n".join(" ".join(line.split()) for line in text.split("\n") if line.strip())
     return text
 
 
@@ -70,6 +73,7 @@ def current_values(item: dict) -> dict[str, str]:
     titles = _literals(item, "dcterms:title")
     return {
         "title": titles[0] if titles else str(item.get("o:title") or "").strip(),
+        "alternative_title": "\n".join(" ".join(t.split()) for t in _literals(item, _TERMS["alternative_title"])),
         "moby_url": _moby_url(item),
         "description": _normalize("description", "\n\n".join(_literals(item, _TERMS["description"]))),
         "developer": ", ".join(_literals(item, _TERMS["developer"])),
@@ -102,6 +106,16 @@ def plan_changes(
     if not errors and not changes and not clear_moby:
         errors.append("Nothing to change: edit a field or tick Remove the MobyGames match.")
     return changes, errors
+
+
+def old_title_to_keep(changes: list[Change], alternative_titles: str) -> str:
+    """The title this correction replaces, or "" when it changes no title or the old one is already kept."""
+    title = next((c for c in changes if c.field == "title"), None)
+    if title is None:
+        return ""
+    old = " ".join(title.before.split())
+    kept = _normalize("alternative_title", alternative_titles).split("\n")
+    return "" if old.casefold() in {t.casefold() for t in (*kept, title.after)} else old
 
 
 def changed_since(orig: dict[str, str], current: dict[str, str]) -> list[str]:

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Patch Omeka catalog fields for one item (optional title, Moby URL, description, developer, publisher, donor).
+# Patch Omeka catalog fields for one item (optional title, alternative titles, Moby URL, description, developer, publisher, donor).
 # shellcheck shell=bash
 # arguments of the form X="$I" are parsed as parameters X of type string
 omeka_ref="$1"
@@ -17,6 +17,8 @@ correction_summary="${12:-}"
 execute="${13:-true}"
 donor="${14:-}"
 clear_donor="${15:-false}"
+alternative_title="${16:-}"
+clear_alternative_title="${17:-false}"
 # shellcheck disable=SC1091
 source /run/hitsave/hitsave-bootstrap.sh
 
@@ -43,6 +45,15 @@ fi
 [[ -n "${donor:-}" ]] && args+=(--donor "$donor")
 if [[ "${clear_donor:-false}" == "true" ]]; then
   args+=(--clear-donor)
+fi
+# One title per line: a title can contain commas.
+while IFS= read -r line; do
+  if [[ -n "${line//[[:space:]]/}" ]]; then
+    args+=("--alternative-title=$line")
+  fi
+done <<<"$alternative_title"
+if [[ "${clear_alternative_title:-false}" == "true" ]]; then
+  args+=(--clear-alternative-title)
 fi
 if [[ "${reset_ledger_moby:-true}" == "false" ]]; then
   args+=(--no-reset-ledger-moby)

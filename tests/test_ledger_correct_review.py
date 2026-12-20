@@ -20,6 +20,7 @@ from omeka_status import fetch_item_json  # noqa: E402
 ITEM = {
     "o:title": "Foo Bar — batch 3",
     "dcterms:title": [{"@value": "Foo Bar"}],
+    "dcterms:alternative": [{"@value": "Foo, Bar"}, {"@value": "FB"}],
     "dcterms:description": [{"@value": "Line one.\r\nLine two."}, {"@value": "Second value."}],
     "dcterms:creator": [{"@value": "Dev A"}, {"@value": "Dev B"}],
     "dcterms:publisher": [{"@value": "Pub"}],
@@ -32,6 +33,7 @@ ITEM = {
 }
 CURRENT = {
     "title": "Foo Bar",
+    "alternative_title": "Foo, Bar\nFB",
     "moby_url": "https://www.mobygames.com/game/123/foo-bar/",
     "description": "Line one.\nLine two.\n\nSecond value.",
     "developer": "Dev A, Dev B",
@@ -46,7 +48,8 @@ def test_current_values_from_item() -> None:
 
 def test_current_values_fallbacks() -> None:
     cur = current_values({"o:title": "Only o:title", "bibo:uri": [{"@id": "https://example.org/x"}]})
-    assert cur == {"title": "Only o:title", "moby_url": "", "description": "", "developer": "", "publisher": "", "donor": ""}
+    assert cur == {"title": "Only o:title", "alternative_title": "", "moby_url": "", "description": "", "developer": "",
+                   "publisher": "", "donor": ""}
 
 
 def test_unchanged_form_is_nothing_to_change() -> None:
