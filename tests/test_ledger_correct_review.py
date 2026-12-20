@@ -189,3 +189,26 @@ def test_new_moby_url_says_the_old_link_goes_and_the_ledger_match_follows() -> N
     said = " ".join(side_effects(url, clear_moby=False, execute=True))
     assert "replaces the old MobyGames link" in said
     assert "ledger's MobyGames match" in said
+
+
+def test_several_moby_links_show_one_per_line_with_labels() -> None:
+    item = {"bibo:uri": [{"@id": "https://www.mobygames.com/game/1/a/", "o:label": "Wii"},
+                         {"@id": "https://www.mobygames.com/game/2/b/"}]}
+    assert current_values(item)["moby_url"] == "Wii: https://www.mobygames.com/game/1/a/\nhttps://www.mobygames.com/game/2/b/"
+
+
+def test_adding_moby_links_per_version_is_one_change() -> None:
+    form = dict(CURRENT, moby_url=(f"Wii:  {CURRENT['moby_url']}\nPSP   https://www.mobygames.com/game/9/foo-psp/"))
+    changes, errors = plan_changes(CURRENT, form, clear_moby=False)
+    assert errors == []
+    (c,) = changes
+    assert c.field == "moby_url"
+    assert c.after == f"Wii: {CURRENT['moby_url']}\nPSP: https://www.mobygames.com/game/9/foo-psp/"
+    assert windmill_args("1", changes, clear_moby=False, former_title="", correction_summary="",
+                         execute=True)["moby_url"] == c.after
+
+
+def test_a_moby_line_without_a_url_is_an_error() -> None:
+    form = dict(CURRENT, moby_url=f"{CURRENT['moby_url']}\nDS version")
+    changes, errors = plan_changes(CURRENT, form, clear_moby=False)
+    assert changes == [] and "DS version" in errors[0]

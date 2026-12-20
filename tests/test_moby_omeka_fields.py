@@ -44,3 +44,27 @@ def test_moby_bibo_uri_rows_replaces_an_older_moby_url() -> None:
         "https://example.org/press-kit",
         "https://www.mobygames.com/game/5190/batman-vengeance/",
     ]
+
+
+def test_parse_moby_links_labels_order_and_repeats() -> None:
+    from moby_omeka_fields import parse_moby_links
+
+    a, b = "https://www.mobygames.com/game/1/a/", "https://www.mobygames.com/game/2/b/"
+    assert parse_moby_links(a) == [("", a)]
+    assert parse_moby_links(f"Wii: {a}\n  PSP | {b}\nWii again: {a}") == [("Wii", a), ("PSP", b)]
+
+
+def test_labelled_links_become_uri_labels() -> None:
+    a = "https://www.mobygames.com/game/1/a/"
+    rows = moby_bibo_uri_rows(None, f"Nintendo DS: {a}", 1, _uri_row)
+    assert rows[-1]["@id"] == a and rows[-1]["o:label"] == "Nintendo DS"
+
+
+def test_ingest_keeps_staff_links_that_include_the_ledger_game() -> None:
+    from moby_omeka_fields import has_moby_link
+
+    item = {"bibo:uri": [{"@id": "https://www.mobygames.com/game/1/a/", "o:label": "Wii"},
+                         {"@id": "https://www.mobygames.com/game/2/b/", "o:label": "PSP"}]}
+    assert has_moby_link(item, "https://mobygames.com/game/2/b")
+    assert not has_moby_link(item, "https://www.mobygames.com/game/3/c/")
+    assert not has_moby_link(None, "https://www.mobygames.com/game/1/a/")

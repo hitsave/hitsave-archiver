@@ -160,7 +160,8 @@ before anything is saved.</p>
 {text("title", "Title")}
 <label class="field">Alternative titles <span class="hint-inline">(other names people search for; one per line; empty the box to remove them all)</span>
 <textarea name="alternative_title" rows="3">{html.escape(values.get("alternative_title", ""))}</textarea></label>
-{text("moby_url", "MobyGames URL", "(the right game's page on mobygames.com)")}
+<label class="field">MobyGames links <span class="hint-inline">(the right game's page on mobygames.com; for a record with several versions, one link per line, each after its version, like “Wii: https://…”)</span>
+<textarea name="moby_url" rows="3">{html.escape(values.get("moby_url", ""))}</textarea></label>
 {checkbox("clear_moby", values.get("clear_moby") in _TRUE,
           "Remove the MobyGames match <span class=\"hint-inline\">(the archive linked the wrong game; "
           "removes the link and what came with it)</span>")}

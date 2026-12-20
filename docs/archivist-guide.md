@@ -224,10 +224,24 @@ To fix a title or other details:
    - **Title**
    - **Alternative titles**: other names people search for, such as an old spelling, one per line.
      To remove them all, empty the box.
-   - **MobyGames URL**: the address of the right game on [MobyGames](https://www.mobygames.com).
-     It replaces the MobyGames link the record has now. The developers and publishers then change
-     to the ones MobyGames lists for that game, unless you change them here too. The ledger's MobyGames match, with its title and release date,
-     changes to the new game as well.
+   - **MobyGames links**: the address of the right game on [MobyGames](https://www.mobygames.com).
+     What you enter replaces the MobyGames links the record has now. The developers and publishers
+     then change to the ones MobyGames lists for that game, unless you change them here too. The
+     ledger's MobyGames match, with its title and release date, changes to the new game as well.
+
+     A record that holds several versions of a game, such as the Wii, PSP and DS versions, can link
+     each version's MobyGames page. Put one link on each line, after the version's name:
+
+     ```
+     Wii: https://www.mobygames.com/game/…
+     PSP: https://www.mobygames.com/game/…
+     DS: https://www.mobygames.com/game/…
+     ```
+
+     The public page shows the version's name, then its full address as the link. The developers
+     and publishers become those of all the links together. The first link is the ledger's MobyGames
+     match. Add a link only once per MobyGames page: if MobyGames lists two versions on one page,
+     link it once.
    - **Description**
    - **Developers** and **Publishers**, separated by commas. To remove them all, empty the box.
    - **Donated by**: who donated the physical item, separated by commas. To remove them all, empty

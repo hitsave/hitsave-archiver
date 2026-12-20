@@ -2,6 +2,7 @@
 """Map ledger Moby metadata to Omeka API property payloads (shared by upload + apply)."""
 from __future__ import annotations
 
+import re
 from typing import Any, Callable
 
 from moby_resolve import (
@@ -34,21 +35,69 @@ def public_bibo_uri_rows_without_moby(item_body: dict | None) -> list[dict]:
     return rows
 
 
+_URL = re.compile(r"https?://\S+", re.IGNORECASE)
+
+
+def parse_moby_links(text: str) -> list[tuple[str, str]]:
+    """MobyGames links typed one per line, each optionally labelled: "Wii: https://…" or a bare URL.
+
+    A record holding several versions of a game (Wii, PSP, DS) can link each version's MobyGames
+    page. Returns (label, url) pairs in the order typed, without repeated URLs; label is "" when the
+    line has none. Raises ValueError for a line with no URL or a URL outside mobygames.com.
+    """
+    links: list[tuple[str, str]] = []
+    seen: set[str] = set()
+    for line in (text or "").replace("\r", "\n").split("\n"):
+        if not line.strip():
+            continue
+        match = _URL.search(line)
+        if match is None:
+            raise ValueError(f"no URL on the MobyGames line {line.strip()!r}")
+        url = match.group(0).rstrip(".,;)")
+        if "mobygames.com" not in url.casefold():
+            raise ValueError(f"not a MobyGames URL: {url!r}")
+        label = " ".join(line[: match.start()].split()).rstrip(":|-–— ").strip()
+        if url not in seen:
+            seen.add(url)
+            links.append((label, url))
+    return links
+
+
+def _game_page(url: str) -> str:
+    return url.strip().casefold().split("://", 1)[-1].removeprefix("www.").rstrip("/")
+
+
+def has_moby_link(item_body: dict | None, moby_url: str) -> bool:
+    """True when the item already links *moby_url* among its MobyGames pages."""
+    want = _game_page(moby_url)
+    return any(
+        _game_page(str(row.get("@id") or "")) == want
+        for row in (item_body or {}).get("bibo:uri") or []
+        if "mobygames.com" in str(row.get("@id") or "").casefold()
+    )
+
+
 def moby_bibo_uri_rows(
     item_body: dict | None,
     moby_url: str,
     property_id: int,
     uri_value: Callable[[int, str], dict],
 ) -> list[dict]:
-    """Public Moby game page in bibo:uri (never mix with Wasabi s3:// storage URIs).
+    """Public Moby game pages in bibo:uri (never mix with Wasabi s3:// storage URIs).
 
-    An item links one MobyGames game, so the new URL replaces any MobyGames URL already there.
+    *moby_url* holds one link per line (parse_moby_links). They replace every MobyGames URL already
+    on the item. A labelled link gets the label as its o:label, which Omeka shows as the link text.
     """
     rows = public_bibo_uri_rows_without_moby(item_body)
-    url = moby_url.strip()
-    if url:
+    try:
+        links = parse_moby_links(moby_url)
+    except ValueError:  # ingest passes the ledger's one URL as it is; only corrections check lines
+        links = [("", moby_url.strip())] if moby_url.strip() else []
+    for label, url in links:
         row = uri_value(property_id, url)
         row.setdefault("is_public", True)
+        if label:
+            row["o:label"] = label
         rows.append(row)
     return rows
 
@@ -93,7 +142,9 @@ def append_moby_fields_to_payload(
         from moby_resolve import moby_public_game_url
 
         moby_url = moby_public_game_url(moby_cfg, metadata_json["moby_game_id"])
-    if moby_url:
+    if moby_url and not has_moby_link(item_body, str(moby_url)):
+        # A record whose MobyGames links already include this game keeps them all: staff may have
+        # linked each version of the game (Wii, PSP, DS), and the ledger knows only the first.
         bibo_pid = resolve_property_id(session, base, creds, "bibo:uri")
         rows = moby_bibo_uri_rows(item_body, str(moby_url), bibo_pid, uri_value)
         if rows:
