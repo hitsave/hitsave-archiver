@@ -141,9 +141,13 @@ def parse_item(qs: dict[str, list[str]]) -> int:
 # An item can hold several bags (one ledger row each): queue each item once, through its oldest bag.
 # The subquery finds every item's oldest bag in one pass. Don't tie it to the outer row
 # (f.omeka_item_id = game_ingest.omeka_item_id): Postgres then scans the table once per record.
+# Quarantined bags count when choosing the oldest one, so quarantining one bag of a record that keeps
+# a complete bag leaves the record in the same view and place. A record needs a complete bag to be
+# queued: publishing it never includes a quarantined bag.
 _BASE = (
     "id IN (SELECT min(f.id) FROM game_ingest f"
-    " WHERE f.status = 'complete' AND f.omeka_item_id = ANY(%s) GROUP BY f.omeka_item_id)"
+    " WHERE f.status IN ('complete', 'quarantine') AND f.omeka_item_id = ANY(%s)"
+    " GROUP BY f.omeka_item_id HAVING bool_or(f.status = 'complete'))"
 )
 
 
@@ -259,15 +263,25 @@ def _moby_title_block(row: dict[str, Any], cur: dict[str, str], item_id: int, he
 </form>"""
 
 
-def _packages_block(bags: list[dict[str, Any]] | None) -> str:
-    """The record's packages, when it has more than one: publishing makes all of them public."""
-    if not bags or len(bags) < 2:
-        return ""
-    lines = "".join(f"<li>{bag_line(b)}</li>" for b in bags)
-    return (
-        f'<div class="review-packages"><p><strong>{len(bags)} packages</strong> on this record. '
-        f"Publishing makes all of them public.</p><ul class=\"plain\">{lines}</ul></div>"
-    )
+def _packages_block(bags: list[dict[str, Any]] | None, quarantined: list[dict[str, Any]] | None = None) -> str:
+    """The record's packages, when it has more than one: publishing makes the complete ones public and
+    leaves quarantined ones out."""
+    bags, quarantined = bags or [], quarantined or []
+    out = ""
+    if len(bags) >= 2:
+        lines = "".join(f"<li>{bag_line(b)}</li>" for b in bags)
+        out = (f'<p><strong>{len(bags)} packages</strong> on this record. '
+               f'Publishing makes all of them public.</p><ul class="plain">{lines}</ul>')
+    if quarantined:
+        n = len(quarantined)
+        lines = "".join(
+            f'<li><a href="{html.escape(item_href(str(q.get("game_key") or "")))}">{html.escape(bag_folder(q))}</a>'
+            f' · <code>{html.escape(str(q.get("block_reason") or "no reason recorded"))}</code></li>'
+            for q in quarantined)
+        what = "1 quarantined package" if n == 1 else f"{n} quarantined packages"
+        out += (f"<p>This record also has <strong>{what}</strong>. Publishing leaves "
+                f'{"it" if n == 1 else "them"} out.</p><ul class="plain">{lines}</ul>')
+    return f'<div class="review-packages">{out}</div>' if out else ""
 
 
 def render_review_page(
@@ -281,8 +295,10 @@ def render_review_page(
     site_base: str,
     tabs: str = "",
     bags: list[dict[str, Any]] | None = None,
+    quarantined: list[dict[str, Any]] | None = None,
 ) -> bytes:
-    """`bags`: every complete bag on the item (package_review.bags_on_item), oldest first."""
+    """`bags`: every complete bag on the item (package_review.bags_on_item), oldest first.
+    `quarantined`: the item's quarantined bags, which publishing leaves out."""
     rid = int(row["id"])
     item_id = int(row["omeka_item_id"])
     key = str(row.get("game_key") or "")
@@ -325,7 +341,7 @@ def render_review_page(
  · Omeka item {item_id} · <a href="{public}" target="_blank" rel="noopener">Public page ↗</a>
  · <a href="{admin}" target="_blank" rel="noopener">Omeka admin ↗</a></p>
 {details}
-{_packages_block(bags)}
+{_packages_block(bags, quarantined)}
 {render_damaged_panel_bags(bags or [row], is_public=False, labels=[bag_folder(b) for b in (bags or [row])])}
 <form method="post" action="/review/publish" class="actions review-actions">
 <input type="hidden" name="omeka_ref" value="{item_id}">

@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import html
+import json
 import subprocess
 from pathlib import Path
 from typing import Any
@@ -239,6 +240,34 @@ def run_quarantine(argv: list[str]) -> tuple[int, str]:
     return proc.returncode, out.strip()
 
 
+def _page_title(form: dict[str, list[str]], packages: list[dict[str, Any]]) -> str:
+    game_keys, _ = _package_choice(form, packages)
+    kept = [p for p in packages if str(p["game_key"]) not in game_keys and p.get("status") == "complete"]
+    if game_keys and kept:
+        return "Quarantine a package" if len(game_keys) == 1 else "Quarantine packages"
+    return "Quarantine a catalog record"
+
+
+def result_summary(log: str) -> str:
+    """One sentence on what curation-quarantine-omeka.py did, from the JSON it prints; "" if unreadable."""
+    try:
+        data = json.loads((log or "").strip())
+    except ValueError:
+        return ""
+    if not isinstance(data, dict):
+        return ""
+    keys = [str(k) for k in data.get("game_keys") or []]
+    what = "1 package" if len(keys) == 1 else f"{len(keys)} packages"
+    hidden = ", ".join(str(i) for i in data.get("omeka_items_hidden") or [])
+    kept = ", ".join(str(i) for i in data.get("omeka_items_kept") or [])
+    sentence = f"Quarantined {what}."
+    if kept:
+        sentence += f" Catalog record {kept} keeps its other packages, and whether it is public didn't change."
+    if hidden:
+        sentence += f" Catalog record {hidden} is now hidden from the public site."
+    return sentence
+
+
 def render_quarantine_page(
     *,
     form: dict[str, list[str]] | None = None,
@@ -258,7 +287,7 @@ def render_quarantine_page(
         from site_ui import render_page_shell
 
         return render_page_shell(
-            title="Quarantine catalog item",
+            title=_page_title(form, packages),
             active="quarantine",
             inner=_render_confirm(form, hint, packages),
             status_config=status_config or {},
@@ -291,9 +320,13 @@ def render_quarantine_page(
     if result is not None:
         code, log = result
         cls = "ok" if code == 0 else "fail"
+        summary = result_summary(log) if code == 0 else ""
+        output = html.escape(log or "(no output)")
+        body = (f"<p>{html.escape(summary)}</p><details><summary>Script output</summary><pre>{output}</pre></details>"
+                if summary else f"<pre>{output}</pre>")
         result_block = f"""<div class="result {cls}">
-<h2>{'Quarantined' if code == 0 else 'Failed'} (exit {code})</h2>
-<pre>{html.escape(log or '(no output)')}</pre>
+<h2>{'Quarantined' if code == 0 else f'Failed (exit {code})'}</h2>
+{body}
 </div>"""
         if code == 0 and back_link(_field(form, "return_to")):
             result_block += f'<p class="actions-row">{back_link(_field(form, "return_to"))}</p>'
