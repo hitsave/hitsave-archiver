@@ -1,0 +1,20 @@
+summary: Release a package from quarantine
+description: >
+  Runs `scripts/release_quarantined_package.py --execute` via the
+  `omeka-catalog` compose service.
+
+  Sets the ledger row back to complete, attaches new package media for the
+  bag (private until someone publishes it) when quarantine deleted the old
+  media, and rebuilds the record's staff URIs. The bag on Wasabi does not
+  change. The ledger's item page submits this job (Release from quarantine).
+lock: ''
+kind: script
+schema:
+  $schema: https://json-schema.org/draft/2020-12/schema
+  type: object
+  properties:
+    game_key:
+      type: string
+      description: The quarantined ledger package (game_key) to release
+  required:
+    - game_key

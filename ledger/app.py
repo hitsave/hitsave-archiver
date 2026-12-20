@@ -22,7 +22,6 @@ from catalog_correct import (
     run_correction,
 )
 from catalog_quarantine import SCRIPT as QUARANTINE_SCRIPT
-from catalog_quarantine import STAFF_URIS_SCRIPT
 from catalog_quarantine import (
     needs_confirmation as needs_quarantine_confirmation,
     packages_to_quarantine,
@@ -93,6 +92,7 @@ from table_sort import parse_sort_params, sort_header_link
 from windmill_client import (
     fetch_completed_jobs,
     move_package_script_path,
+    release_package_script_path,
     run_script_via_windmill,
     windmill_api_settings,
     windmill_job_ui_url,
@@ -879,13 +879,12 @@ class Handler(BaseHTTPRequestHandler):
             kind, msg, released = handle_release(
                 form,
                 is_admin=user.lower() in RESTORE_ADMINS,
-                connect=connect,
                 fetch_row=lambda key: fetch_item(connect, key),
                 fetch_is_public=fetch_item_is_public,
                 audit=lambda **fields: audit("release-quarantine", user, **fields),
-                refresh_uris=lambda item_id: run_quarantine(
-                    ["python", str(STAFF_URIS_SCRIPT), "--item", str(item_id)]
-                )[0] == 0,
+                run_release=lambda key: run_script_via_windmill(
+                    CONFIG.get("ops") or {}, release_package_script_path(CONFIG.get("ops") or {}), {"game_key": key}
+                ),
             )
             if released is not None:
                 # Reach the review queues now, not at the next reload of the hidden lists.

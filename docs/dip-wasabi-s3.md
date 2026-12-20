@@ -17,8 +17,10 @@ The test stack lives in hitsave-omeka-test; see its [dip-wasabi-s3-direct.md](ht
 
 `omeka_staff_metadata.py` sets a staff-only `dcterms:relation` URI from the ledger's `package_storage_prefix`.
 The list names every **complete** package on the record. Registration and `move_package_to_item.py`
-rebuild it; quarantining some of a record's packages and releasing a package rebuild it through
-`item_staff_uris.py`. A record quarantined as a whole keeps its list. To rebuild one record by hand:
+rebuild it; quarantining some of a record's packages (`curation-quarantine-omeka.py`, which also
+deletes their package media) and releasing a package (`release_quarantined_package.py`, which
+attaches new media) rebuild it through `item_staff_uris.py`. A record quarantined as a whole keeps
+its list. To rebuild one record by hand:
 
 ```bash
 docker compose run --rm -T --no-deps --entrypoint python omeka-catalog \

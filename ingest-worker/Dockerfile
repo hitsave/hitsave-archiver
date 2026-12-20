@@ -104,6 +104,7 @@ COPY scripts/batch-expand-preservation.py \
     scripts/strip-moby-ddg-mismatches-omeka.py \
     scripts/curation-quarantine-omeka.py \
     scripts/item_staff_uris.py \
+    scripts/release_quarantined_package.py \
     scripts/set-omeka-visibility.py \
     scripts/patch-press-catalog-omeka-and-bag.py \
     scripts/correct-catalog-item.py \

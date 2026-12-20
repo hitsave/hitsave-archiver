@@ -1,5 +1,9 @@
 #!/usr/bin/env python3
-"""Staff curation: flag ledger quarantine + hide Omeka item/DIP media (post-ingest)."""
+"""Staff curation: quarantine packages in the ledger and take them out of the Omeka catalog.
+
+Each package's Omeka media is deleted (the bag stays on Wasabi; scripts/release_quarantined_package.py
+attaches new media). A record left with no package is hidden; one that keeps packages gets its staff
+s3:// list rebuilt."""
 from __future__ import annotations
 
 import argparse
@@ -89,6 +93,46 @@ def omeka_ids_to_hide(
     return [("items", i) for i in items] + [("media", m) for m in media]
 
 
+def media_actions(
+    rows: list[tuple[str, int | None, int | None]], *, disc_keys: frozenset[str] = frozenset()
+) -> tuple[list[tuple[str, int]], list[int]]:
+    """(game_key, media id) pairs to delete from Omeka, and media ids to hide instead.
+
+    A quarantined package's media goes: the bag stays on Wasabi and a release attaches new media.
+    A disc with a disc-contents package keeps its media, hidden, because a release can't rebuild
+    the contents package."""
+    delete = [(r[0], int(r[2])) for r in rows if r[2] and r[0] not in disc_keys]
+    hide = [int(r[2]) for r in rows if r[2] and r[0] in disc_keys]
+    return delete, hide
+
+
+def _disc_package_keys(conn, rows: list[tuple[str, int | None, int | None]]) -> frozenset[str]:
+    with conn.cursor() as cur:
+        cur.execute(
+            "SELECT game_key FROM game_ingest WHERE game_key = ANY(%s) AND disc_contents_media_id IS NOT NULL",
+            ([r[0] for r in rows],),
+        )
+        return frozenset(r[0] for r in cur.fetchall())
+
+
+def delete_media(session, base: str, creds: dict, media_id: int, *, api_url, backup_dir: Path | None) -> None:
+    """Delete one Omeka media record, after saving its JSON to backup_dir when given. Raises unless
+    a GET afterwards answers 404."""
+    hdr = {"Accept": "application/ld+json"}
+    url = api_url(base, f"media/{media_id}", creds)
+    if backup_dir is not None:
+        resp = session.get(url, headers=hdr, timeout=120)
+        resp.raise_for_status()
+        backup_dir.mkdir(parents=True, exist_ok=True)
+        (backup_dir / f"media-{media_id}.json").write_text(
+            json.dumps(resp.json(), indent=2, ensure_ascii=False), encoding="utf-8")
+    # Omeka can answer 500 after a successful delete; the GET below is the check.
+    session.delete(url, headers=hdr, timeout=120)
+    gone = session.get(url, headers=hdr, timeout=120)
+    if gone.status_code != 404:
+        raise RuntimeError(f"media {media_id} still exists ({gone.status_code})")
+
+
 def _items_with_other_bags(conn, rows: list[tuple[str, int | None, int | None]]) -> frozenset[int]:
     """Items that keep at least one complete bag outside these rows."""
     keys = [r[0] for r in rows]
@@ -129,6 +173,12 @@ def main() -> None:
         help="Ledger block_reason code (e.g. hash_named_images, booru_tagged_filenames)",
     )
     parser.add_argument(
+        "--backup-dir",
+        type=Path,
+        help="Save each deleted media record's JSON here first. A release rebuilds the media from the "
+        "bag, so the ledger runs without one",
+    )
+    parser.add_argument(
         "note",
         nargs="+",
         help="Human-readable curation note (required)",
@@ -162,6 +212,7 @@ def main() -> None:
         )
         # By game_key: an item that keeps other complete bags stays as it is.
         keep_items = _items_with_other_bags(conn, rows) if args.game_key else frozenset()
+        disc_keys = _disc_package_keys(conn, rows)
         with conn.cursor() as cur:
             for game_key, _, _ in rows:
                 cur.execute(
@@ -179,8 +230,10 @@ def main() -> None:
     finally:
         conn.close()
 
+    to_delete, to_hide = media_actions(rows, disc_keys=disc_keys)
     hidden: list[int] = []
-    for resource, rid in omeka_ids_to_hide(rows, keep_items=keep_items):
+    items = [rid for resource, rid in omeka_ids_to_hide(rows, keep_items=keep_items) if resource == "items"]
+    for resource, rid in [("items", i) for i in items] + [("media", m) for m in to_hide]:
         set_resource_public(
             session,
             base,
@@ -191,6 +244,29 @@ def main() -> None:
             api=register_api,
         )
         hidden.append(rid)
+
+    deleted: list[int] = []
+    conn = _ledger_connect(register_api, ingest_cfg)
+    try:
+        for game_key, media_id in to_delete:
+            try:
+                delete_media(session, base, creds, media_id, api_url=register_api.api_url,
+                             backup_dir=args.backup_dir)
+            except Exception as e:  # noqa: BLE001 - keep the package off the public site anyway
+                print(f"could not delete media {media_id} ({e}); hiding it instead", file=sys.stderr)
+                set_resource_public(session, base, creds, "media", media_id, is_public=False, api=register_api)
+                hidden.append(media_id)
+                continue
+            with conn.cursor() as cur:
+                cur.execute(
+                    "UPDATE game_ingest SET omeka_media_id = NULL, updated_at = NOW()"
+                    " WHERE game_key = %s AND omeka_media_id = %s",
+                    (game_key, media_id),
+                )
+            conn.commit()
+            deleted.append(media_id)
+    finally:
+        conn.close()
 
     # A record that keeps other packages stays visible, so its staff s3:// list must stop naming the
     # quarantined ones. A record hidden as a whole keeps its list.
@@ -215,6 +291,7 @@ def main() -> None:
                 "block_reason": args.reason,
                 "error_message": note,
                 "omeka_hidden_ids": hidden,
+                "omeka_media_deleted": deleted,
                 "staff_uris_rebuilt_on_items": rebuilt,
             },
             indent=2,
