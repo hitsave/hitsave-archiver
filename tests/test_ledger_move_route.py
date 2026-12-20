@@ -12,6 +12,8 @@ from pathlib import Path
 
 import pytest
 
+from fake_windmill import FakeWindmill
+
 ROOT = Path(__file__).resolve().parents[1]
 
 ROW = {"id": 7, "game_key": "blade-2-01a2383a", "status": "complete", "omeka_item_id": 28222,
@@ -36,17 +38,16 @@ def ledger(tmp_path, monkeypatch):
     import app
 
     bags = {28222: [{**ROW, "game_key": "blade-2-01a17f8b"}], 44530: []}
-    runs = []
     monkeypatch.setattr(app, "fetch_item", lambda connect, key: dict(ROW) if key == ROW["game_key"] else None)
     monkeypatch.setattr(app, "fetch_item_json", ITEMS.get)
     monkeypatch.setattr(app.package_move, "bags_on_item", lambda connect, item_id, key: bags.get(item_id, []))
 
-    def run(ops, path, args):
-        runs.append((path, args))
-        return 0, json.dumps({"moved": args["game_key"], "from_item": 28222, "to_item": int(args["to_item"]),
-                              "new_media": 48588, "new_media_public": False})
-
-    monkeypatch.setattr(app, "run_script_via_windmill", run)
+    wm = FakeWindmill(lambda path, args: {"moved": args["game_key"], "from_item": 28222,
+                                          "to_item": int(args["to_item"]), "new_media": 48588,
+                                          "new_media_public": False},
+                      steps=("Backing up both records", "Attaching the package to item 44530"))
+    wm.install(monkeypatch, app)
+    runs = wm.runs
     marked = []
     monkeypatch.setattr(app.HIDDEN_PACKAGES, "mark_private", marked.append)
     server = ThreadingHTTPServer(("127.0.0.1", 0), app.Handler)
@@ -82,6 +83,32 @@ def test_form_review_confirm(ledger) -> None:
     assert runs == [("f/hitsave/move_package_to_item",
                      {"game_key": "blade-2-01a2383a", "to_item": "44530", "allow_empty_source": False})]
     assert marked == [48588]
+
+
+def test_live_job_answers_202_then_status_then_result(ledger) -> None:
+    base, _, runs, marked = ledger
+    fields = {"key": "blade-2-01a2383a", "to_item": "44530", "from_item": "28222", "confirmed": "yes"}
+    req = urllib.request.Request(f"{base}/move", data=urllib.parse.urlencode(fields).encode(),
+                                 headers={"X-Live-Job": "1"})
+    with urllib.request.urlopen(req) as r:
+        assert r.status == 202
+        started = json.loads(r.read())
+    assert started["status_url"] == started["page_url"] + "/status"
+    status, body = _get(base + started["status_url"])
+    s = json.loads(body)
+    assert status == 200 and s["done"] and s["ok"]
+    assert "Backing up both records" in s["steps_html"] and "Attaching the package to item 44530" in s["steps_html"]
+    assert "<h2>Moved</h2>" in s["page"]
+    assert marked == [48588]  # the finish step ran once, even when polled again
+    _get(base + started["status_url"])
+    assert marked == [48588] and len(runs) == 1
+
+
+def test_unknown_job_is_404(ledger) -> None:
+    status, _ = _get(f"{ledger[0]}/jobs/00000000-0000-0000-0000-000000000000/status")
+    assert status == 404
+    status, _ = _get(f"{ledger[0]}/jobs/not-a-job")
+    assert status == 404
 
 
 def test_unknown_package_is_404(ledger) -> None:

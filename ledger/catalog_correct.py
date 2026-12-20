@@ -20,6 +20,7 @@ from correct_review import (
     windmill_args,
 )
 from formatting import item_href, status_badge
+from live_jobs import STATUS_ELEMENT
 from notice import back_link, local_or_empty
 from windmill_client import run_correction_via_windmill
 
@@ -231,9 +232,10 @@ def render_correct_review(
 {notes}
 <form method="post" action="/correct">
 {''.join(carried)}
-<div class="actions"><button type="submit" name="step" value="apply" data-busy="Running…">Apply correction</button>
+<div class="actions"><button type="submit" name="step" value="apply" data-live-job="Applying…">Apply correction</button>
 <button type="submit" name="step" value="edit" class="btn-secondary">Back to edit</button>
 <a href="{html.escape(_cancel_href(values, hint))}">Cancel</a></div>
+{STATUS_ELEMENT}
 </form></div>"""
     return _shell(inner, status_config)
 
@@ -385,7 +387,9 @@ def correct_post(
     run: RunFn,
     audit: Callable[[str], None],
     status_config: dict,
-) -> bytes:
+    start: Callable[[dict, Callable[[int, str], bytes]], Any] | None = None,
+) -> Any:
+    """The next page (bytes), or, at the apply step with start given, whatever start returns."""
     ref = _field(form, "omeka_ref").strip()
     item_id = parse_omeka_item_id(ref)
     if item_id is None:
@@ -440,13 +444,19 @@ def correct_post(
         former_title=values["former_title"], correction_summary=values["correction_summary"], execute=execute,
     )
     audit(str(item_id))
-    code, log = run(args)
-    after = None
-    if code == 0:
-        after_item = fetch_item(item_id)
-        after = current_values(after_item) if after_item is not None else None
-    return render_correct_result(
-        item_id=item_id, code=code, log=log, hint=hint, status_config=status_config, return_to=values["return_to"],
-        changes=changes, clear_moby=clear_moby, effects=side_effects(changes, clear_moby=clear_moby, execute=execute),
-        before=fresh, after=after,
-    )
+
+    def finish(code: int, log: str) -> bytes:
+        after = None
+        if code == 0:
+            after_item = fetch_item(item_id)
+            after = current_values(after_item) if after_item is not None else None
+        return render_correct_result(
+            item_id=item_id, code=code, log=log, hint=hint, status_config=status_config,
+            return_to=values["return_to"], changes=changes, clear_moby=clear_moby,
+            effects=side_effects(changes, clear_moby=clear_moby, execute=execute), before=fresh, after=after,
+        )
+
+    if start is not None:
+        # The job runs in the background; the ledger renders finish(…) when it ends (live_jobs.py).
+        return start(args, finish)
+    return finish(*run(args))

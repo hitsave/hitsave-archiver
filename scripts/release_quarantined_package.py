@@ -111,7 +111,12 @@ def main() -> None:
             print("dry run: nothing changed (pass --execute)")
             return
 
+        from job_steps import Steps
+
+        steps = Steps(3)
         media_id = old_media
+        steps.step(f"Putting the package back on item {item_id}" if not media_id else
+                   f"Keeping the package's media on item {item_id}")
         if not media_id:
             assert_bagit_external_dip_available(
                 ingest_cfg=ingest_cfg, catalog_cfg=catalog_cfg, config_root=CONFIG_ROOT,
@@ -124,6 +129,7 @@ def main() -> None:
                 ingester=dip_cfg["dip_ingester"], is_public=False,
                 package_bytes=int(row["total_bytes"] or 0), sha256="", api_url=reg.api_url,
             )
+        steps.step("Updating the ledger")
         try:
             with connect() as conn:
                 n = conn.execute(
@@ -139,6 +145,7 @@ def main() -> None:
                 print(f"ledger update failed; removed media {media_id} again", file=sys.stderr)
             raise
 
+        steps.step("Updating the record's storage addresses")
         with connect() as conn:
             refresh_item_staff_uris(http, base, creds, item_id, conn=conn, ingest_cfg=ingest_cfg,
                                     config_root=CONFIG_ROOT, api=reg.OmekaItemApi)

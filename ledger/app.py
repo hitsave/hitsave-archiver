@@ -3,10 +3,13 @@
 from __future__ import annotations
 
 import html
+import json
 import os
+import re
 import sys
 import threading
 from datetime import datetime, timezone
+from typing import Callable
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlencode, urlparse
@@ -44,7 +47,8 @@ from package_review import (
 )
 from catalog_visibility import run_visibility
 from publication import record_published
-from release import handle_release
+from release import audit_release, check_release, finish_release
+import live_jobs
 from ledger_health import fetch_attention_rows, fetch_health_summary
 from intake_failures import load_failures, render_intake_failures
 from item_page import fetch_item, fetch_second_copy, render_item_not_found, render_item_page, row_links
@@ -90,10 +94,14 @@ from pagination import (
 )
 from table_sort import parse_sort_params, sort_header_link
 from windmill_client import (
+    correct_catalog_script_path,
     fetch_completed_jobs,
+    job_info,
+    job_outcome,
+    job_update,
     move_package_script_path,
     release_package_script_path,
-    run_script_via_windmill,
+    start_script_job,
     windmill_api_settings,
     windmill_job_ui_url,
 )
@@ -179,6 +187,54 @@ HIDDEN_PACKAGES = HiddenItems(
     fetch_private_package_media_ids,
     spawn=lambda fn: threading.Thread(target=fn, daemon=True).start(),
 )
+
+# Windmill jobs started from a button and followed live next to it (live_jobs.py).
+LIVE = live_jobs.Registry()
+_JOB_ID = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
+
+
+def _ops() -> dict:
+    return CONFIG.get("ops") or {}
+
+
+def live_script_paths() -> set[str]:
+    """The only Windmill jobs /jobs/<id> shows: the ones the ledger's buttons start."""
+    return {correct_catalog_script_path(_ops()), move_package_script_path(_ops()), release_package_script_path(_ops())}
+
+
+def _windmill_ui() -> str:
+    return (windmill_api_settings(_ops()) or {}).get("ui_base") or ""
+
+
+def start_live_job(script_path: str, args: dict, *, title: str,
+                   finish: Callable[[int, str], live_jobs.Outcome]) -> tuple[live_jobs.LiveJob | None, str]:
+    job_id, error = start_script_job(_ops(), script_path, args)
+    if job_id is None:
+        return None, error
+    job = live_jobs.LiveJob(job_id=job_id, script_path=script_path, title=title, finish=finish)
+    LIVE.add(job)
+    return job, ""
+
+
+def follow_live_job(job: live_jobs.LiveJob) -> None:
+    live_jobs.poll(job, update=lambda jid, off: job_update(_ops(), jid, off),
+                   info=lambda jid: job_info(_ops(), jid),
+                   outcome_of=lambda info: job_outcome(info, ui_base=_windmill_ui()))
+
+
+def orphan_job(job_id: str) -> live_jobs.LiveJob | None:
+    """A ledger-started job this process doesn't know (started before a restart), rebuilt from Windmill."""
+    info = job_info(_ops(), job_id)
+    if not info or str(info.get("script_path") or "") not in live_script_paths():
+        return None
+    job = live_jobs.LiveJob(job_id=job_id, script_path=str(info["script_path"]),
+                            title=f"Windmill job {info['script_path']}",
+                            finish=lambda code, log: live_jobs.Outcome(page=None, ok=code == 0))
+    job.log = str(info.get("logs") or "")
+    if info.get("type") == "CompletedJob":
+        code, _ = job_outcome(info, ui_base=_windmill_ui())
+        job.outcome = live_jobs.Outcome(page=None, ok=code == 0)
+    return job
 
 
 def render_package_review(qs: dict[str, list[str]]) -> bytes:
@@ -633,18 +689,81 @@ class Handler(BaseHTTPRequestHandler):
         raw = self.rfile.read(length).decode("utf-8") if length else ""
         return parse_qs(raw, keep_blank_values=True)
 
-    def _send_html(self, data: bytes, *, status: int = 200) -> None:
+    def _send_html(self, data: bytes, *, status: int = 200, refresh: int | None = None) -> None:
         self.send_response(status)
         self.send_header("Content-Type", "text/html; charset=utf-8")
         self.send_header("Content-Length", str(len(data)))
+        if refresh:
+            self.send_header("Refresh", str(refresh))
         self.end_headers()
         self.wfile.write(data)
+
+    def _send_json(self, obj: dict, *, status: int = 200) -> None:
+        data = json.dumps(obj).encode("utf-8")
+        self.send_response(status)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
+    def _redirect(self, location: str) -> None:
+        self.send_response(303)
+        self.send_header("Location", location)
+        self.end_headers()
+
+    def _answer_started(self, job: live_jobs.LiveJob) -> None:
+        """202 with the status URL for the page's script, or a redirect to the job page without one."""
+        page_url = f"/jobs/{job.job_id}"
+        if self.headers.get("X-Live-Job"):
+            self._send_json({"status_url": f"{page_url}/status", "page_url": page_url}, status=202)
+        else:
+            self._redirect(page_url)
+
+    def _job_routes(self, path: str) -> bool:
+        """GET /jobs/<id> (the job's page) and /jobs/<id>/status (what the page polls). True: handled."""
+        parts = path.split("/")
+        if len(parts) not in (3, 4) or parts[1] != "jobs" or (len(parts) == 4 and parts[3] != "status"):
+            return False
+        job_id = parts[2]
+        job = LIVE.get(job_id) if _JOB_ID.match(job_id) else None
+        if job is None and _JOB_ID.match(job_id):
+            job = orphan_job(job_id)
+        if job is None:
+            if len(parts) == 4:
+                self._send_json({"error": "unknown job"}, status=404)
+            else:
+                self._send_html(render_page_shell(title="Job not found", active="ops", status_config=CONFIG,
+                                                  inner="<p>The ledger didn't start a job with that id.</p>"),
+                                status=404)
+            return True
+        follow_live_job(job)
+        page_url = f"/jobs/{job.job_id}"
+        if len(parts) == 4:
+            self._send_json(live_jobs.status_payload(job, page_url=page_url))
+            return True
+        out = job.outcome
+        if out is not None and out.redirect:
+            self._redirect(out.redirect)
+        elif out is not None and out.page is not None:
+            self._send_html(out.page)
+        else:
+            ui = _windmill_ui()
+            inner = live_jobs.plain_job_html(
+                title=job.title, log=job.log, done=out is not None, ok=out.ok if out else None,
+                result="", windmill_link=windmill_job_ui_url(ui, job.job_id) if ui else "")
+            # Without JavaScript this page refreshes itself until the job ends.
+            self._send_html(render_page_shell(title=job.title, active="ops", inner=inner, status_config=CONFIG),
+                            refresh=None if out is not None else 2)
+        return True
 
     def do_GET(self) -> None:
         set_current_user(forwarded_user(self.headers))
         parsed = urlparse(self.path)
         set_current_notice(render_notice(parse_qs(parsed.query)))
         path = parsed.path.rstrip("/") or "/"
+        if path.startswith("/jobs/") and self._job_routes(path):
+            return
         if path == "/healthz":
             body = b"ok\n"
             self.send_response(200)
@@ -797,16 +916,27 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/correct":
             if (form.get("step") or [""])[0] == "apply":
                 _tag_note(form, "correction_summary", user)
-            self._send_html(
-                correct_post(
-                    form,
-                    fetch_item=fetch_item_json,
-                    hint_for=lambda ref: ledger_hint_for_omeka(connect, ref),
-                    run=lambda args: run_correction(CONFIG.get("ops") or {}, args),
-                    audit=lambda ref: audit("correct", user, omeka_ref=ref),
-                    status_config=CONFIG,
-                )
+            ref = (form.get("omeka_ref") or [""])[0].strip()
+
+            def start(args: dict, finish: Callable[[int, str], bytes]):
+                job, error = start_live_job(
+                    correct_catalog_script_path(_ops()), args, title=f"Correcting item {ref}",
+                    finish=lambda code, log: live_jobs.Outcome(page=finish(code, log), ok=code == 0))
+                return job if job is not None else finish(1, error)
+
+            result = correct_post(
+                form,
+                fetch_item=fetch_item_json,
+                hint_for=lambda ref: ledger_hint_for_omeka(connect, ref),
+                run=lambda args: run_correction(_ops(), args),
+                audit=lambda ref: audit("correct", user, omeka_ref=ref),
+                status_config=CONFIG,
+                start=start,
             )
+            if isinstance(result, live_jobs.LiveJob):
+                self._answer_started(result)
+            else:
+                self._send_html(result)
             return
         if path == "/quarantine":
             confirming = needs_quarantine_confirmation(form)
@@ -864,36 +994,49 @@ class Handler(BaseHTTPRequestHandler):
                 self._send_html(package_move.render_move_page(errors=errors, review=review, **page))
                 return
             audit("move-package", user, game_key=game_key, from_item=str(source_id), to_item=str(target_id))
-            result = run_script_via_windmill(
-                CONFIG.get("ops") or {}, move_package_script_path(CONFIG.get("ops") or {}),
+
+            def finish_move(code: int, log: str) -> live_jobs.Outcome:
+                summary = package_move.parse_result(log) if code == 0 else None
+                if summary and not summary.get("new_media_public"):
+                    # Reach the review queues now, not at the next reload of the hidden lists.
+                    HIDDEN_PACKAGES.mark_private(int(summary["new_media"]))
+                return live_jobs.Outcome(page=package_move.render_move_page(result=(code, log), **page),
+                                         ok=code == 0)
+
+            job, error = start_live_job(
+                move_package_script_path(_ops()),
                 package_move.script_args(game_key, target_id, allow_empty_source=allow_empty),
-            )
-            summary = package_move.parse_result(result[1]) if result[0] == 0 else None
-            if summary and not summary.get("new_media_public"):
-                # Reach the review queues now, not at the next reload of the hidden lists.
-                HIDDEN_PACKAGES.mark_private(int(summary["new_media"]))
-            self._send_html(package_move.render_move_page(result=result, **page))
+                title=f"Moving a package to item {target_id}", finish=finish_move)
+            if job is None:
+                self._send_html(finish_move(1, error).page)
+            else:
+                self._answer_started(job)
             return
         if path == "/quarantine/release":
             game_key = (form.get("game_key") or [""])[0].strip()
-            kind, msg, released = handle_release(
-                form,
-                is_admin=user.lower() in RESTORE_ADMINS,
-                fetch_row=lambda key: fetch_item(connect, key),
-                fetch_is_public=fetch_item_is_public,
-                audit=lambda **fields: audit("release-quarantine", user, **fields),
-                run_release=lambda key: run_script_via_windmill(
-                    CONFIG.get("ops") or {}, release_package_script_path(CONFIG.get("ops") or {}), {"game_key": key}
-                ),
-            )
-            if released is not None:
-                # Reach the review queues now, not at the next reload of the hidden lists.
-                if released["is_public"] is False:
-                    HIDDEN.mark_private(released["item_id"])
-                HIDDEN_PACKAGES.mark_private(released["media_id"])
-            self.send_response(303)
-            self.send_header("Location", with_notice(item_href(game_key) if game_key else "/", kind, msg))
-            self.end_headers()
+            back = item_href(game_key) if game_key else "/"
+            row, error = check_release(form, is_admin=user.lower() in RESTORE_ADMINS,
+                                       fetch_row=lambda key: fetch_item(connect, key))
+            if row is None:
+                self._redirect(with_notice(back, "fail", error))
+                return
+            audit_release(row, lambda **fields: audit("release-quarantine", user, **fields))
+
+            def finish_rel(code: int, log: str) -> live_jobs.Outcome:
+                kind, msg, released = finish_release(row, code, log, fetch_is_public=fetch_item_is_public)
+                if released is not None:
+                    # Reach the review queues now, not at the next reload of the hidden lists.
+                    if released["is_public"] is False:
+                        HIDDEN.mark_private(released["item_id"])
+                    HIDDEN_PACKAGES.mark_private(released["media_id"])
+                return live_jobs.Outcome(redirect=with_notice(back, kind, msg), ok=kind == "ok")
+
+            job, error = start_live_job(release_package_script_path(_ops()), {"game_key": game_key},
+                                        title=f"Releasing {game_key}", finish=finish_rel)
+            if job is None:
+                self._redirect(finish_rel(1, error).redirect)
+            else:
+                self._answer_started(job)
             return
         if path == "/disc-contents/decide":
             game_key = (form.get("game_key") or [""])[0].strip()

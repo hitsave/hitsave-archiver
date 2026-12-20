@@ -38,7 +38,9 @@ sys.path.insert(0, str(REPO_ROOT / "scripts"))
 CONFIG_ROOT = Path("/config")
 
 # Keys that may differ between an item and its backup after a move, besides the URI property.
-VOLATILE_KEYS = {"o:media", "o:modified", "@context"}
+# Omeka derives o:primary_media and thumbnail_display_urls from the media list: removing the record's
+# thumbnail media changes them.
+VOLATILE_KEYS = {"o:media", "o:modified", "@context", "o:primary_media", "thumbnail_display_urls"}
 
 
 def item_diff(before: dict, after: dict, *, allowed: set[str]) -> list[str]:
@@ -188,6 +190,10 @@ def main() -> None:
             print("dry run: nothing changed (pass --execute)")
             return
 
+        from job_steps import Steps
+
+        steps = Steps(6)
+        steps.step("Backing up both records")
         stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
         backup = args.backup_dir / f"{stamp}-{args.game_key}"
         backup.mkdir(parents=True, exist_ok=True)
@@ -195,6 +201,7 @@ def main() -> None:
             (backup / f"{name}.json").write_text(json.dumps(body, indent=2, ensure_ascii=False), encoding="utf-8")
         print(f"backups: {backup}")
 
+        steps.step(f"Attaching the package to item {args.to_item}")
         assert_bagit_external_dip_available(
             ingest_cfg=ingest_cfg, catalog_cfg=catalog_cfg, config_root=CONFIG_ROOT,
             package_storage_prefix=row["package_storage_prefix"], ingest_kind=row["ingest_kind"],
@@ -209,6 +216,7 @@ def main() -> None:
         print(f"new package media {new_media_id} on item {args.to_item}")
         done = [f"attached media {new_media_id} to item {args.to_item}"]
 
+        steps.step("Updating the ledger")
         try:
             with connect() as conn:
                 n = conn.execute(
@@ -233,6 +241,7 @@ def main() -> None:
         done.append(f"ledger row {row['id']} now on item {args.to_item}, media {new_media_id}")
 
         try:
+            steps.step(f"Removing it from item {source}")
             # Omeka can answer 500 after a successful delete; the GET below is the check.
             http.delete(reg.api_url(base, f"media/{old_media_id}", creds), headers=hdr, timeout=120)
             gone = http.get(reg.api_url(base, f"media/{old_media_id}", creds), headers=hdr, timeout=120)
@@ -240,6 +249,7 @@ def main() -> None:
                 raise RuntimeError(f"media {old_media_id} still exists ({gone.status_code})")
             done.append(f"deleted media {old_media_id} from item {source}")
 
+            steps.step("Updating both records' storage addresses")
             apply_item_aip_uri(http, base, creds, args.game_key, args.to_item, ingest_cfg=ingest_cfg,
                                config_root=CONFIG_ROOT, api=reg.OmekaItemApi)
             if source_bags:
@@ -252,6 +262,7 @@ def main() -> None:
                 reg.patch_item_rdf_values(http, base, creds, source, {uri_property: rows}, item_body=body)
             done.append("staff URIs rewritten on both items")
 
+            steps.step("Checking both records")
             problems = []
             for name, item_id, before in (("source", source, src_item), ("target", args.to_item, dst_item)):
                 after = get(f"items/{item_id}")

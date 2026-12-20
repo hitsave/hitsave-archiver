@@ -245,3 +245,74 @@ def run_script_via_windmill(
             else f"Script: {windmill_script_ui_url(ui, script_path)}"
         )
     return code, log
+
+
+# --- jobs the ledger starts and follows (ledger/live_jobs.py) ----------------------------------
+
+def _api(ops: dict[str, Any]) -> tuple[dict[str, str] | None, str]:
+    settings = windmill_api_settings(ops)
+    if not settings:
+        return None, ("Windmill is not configured. Set ops.windmill.workspace and ops.windmill_ui_url "
+                      "(or ops.windmill.api_url) in ledger.yaml.")
+    if not settings.get("token"):
+        return None, "Windmill API token missing. Set ops.windmill.token_file to a readable bearer token."
+    return settings, ""
+
+
+def start_script_job(ops: dict[str, Any], script_path: str, args: dict[str, Any]) -> tuple[str | None, str]:
+    """Queue a Windmill script without waiting: (job id, "") or (None, why it couldn't start)."""
+    settings, err = _api(ops)
+    if settings is None:
+        return None, err
+    path = script_path.strip().lstrip("/")
+    url = urljoin(f"{settings['api_base'].rstrip('/')}/", f"w/{settings['workspace']}/jobs/run/p/{path}")
+    try:
+        resp = requests.post(url, json=args, timeout=20,
+                             headers={"Authorization": f"Bearer {settings['token']}"})
+    except requests.RequestException as exc:
+        return None, f"Windmill API request failed: {exc}"
+    if not resp.ok:
+        return None, f"Windmill didn't start the job (HTTP {resp.status_code}): {resp.text.strip()[:500]}"
+    job_id = resp.text.strip().strip('"')
+    return (job_id, "") if job_id else (None, "Windmill started no job (empty answer).")
+
+
+def _get_job_json(ops: dict[str, Any], path: str) -> dict[str, Any] | None:
+    settings, _ = _api(ops)
+    if settings is None:
+        return None
+    url = urljoin(f"{settings['api_base'].rstrip('/')}/", f"w/{settings['workspace']}/{path}")
+    try:
+        resp = requests.get(url, timeout=10, headers={"Authorization": f"Bearer {settings['token']}"})
+    except requests.RequestException:
+        return None
+    if not resp.ok:
+        return None
+    try:
+        body = resp.json()
+    except ValueError:
+        return None
+    return body if isinstance(body, dict) else None
+
+
+def job_update(ops: dict[str, Any], job_id: str, log_offset: int) -> dict[str, Any] | None:
+    """{running, completed, new_logs, log_offset}: the job's log since log_offset. None: unreadable."""
+    return _get_job_json(ops, f"jobs_u/getupdate/{job_id}?log_offset={int(log_offset)}")
+
+
+def job_info(ops: dict[str, Any], job_id: str) -> dict[str, Any] | None:
+    """The job: script_path, success, result, logs, … (queued or completed). None: unreadable."""
+    return _get_job_json(ops, f"jobs_u/get/{job_id}")
+
+
+def job_outcome(info: dict[str, Any], *, ui_base: str = "") -> tuple[int, str]:
+    """(0, result) or (1, why it failed) for a completed job, like run_script_via_windmill returns."""
+    path = str(info.get("script_path") or "")
+    link = f"\n\nScript: {windmill_script_ui_url(ui_base, path)}" if ui_base and path else ""
+    if info.get("success"):
+        return 0, _format_job_result_body(info.get("result")) + link
+    result = info.get("result")
+    error = result.get("error") if isinstance(result, dict) else None
+    message = (error.get("message") if isinstance(error, dict) else None) or _format_job_result_body(result)
+    tail = "\n".join((info.get("logs") or "").strip().splitlines()[-20:])
+    return 1, f"Windmill job failed: {message}\n\n{tail}".rstrip() + link

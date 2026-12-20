@@ -7,6 +7,8 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
+from live_jobs import LIVE_SCRIPT
+
 _THEME_PATH = Path(__file__).resolve().parent / "preserve_theme.css"
 _REQUEST = threading.local()
 
@@ -130,5 +132,6 @@ def render_page_shell(*, title: str, active: str, inner: str, status_config: dic
 <p>{f'Batch logs: <code>{gen}</code> · ' if Path(_generated_dir(status_config)).is_dir() else ''}MobyGames fields where shown: Data by MobyGames.com</p>
 </footer>
 {_BUSY_SCRIPT}
+{LIVE_SCRIPT}
 </body></html>"""
     return doc.encode("utf-8")

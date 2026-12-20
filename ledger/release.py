@@ -16,6 +16,8 @@ import html
 import json
 from typing import Any, Callable
 
+from live_jobs import STATUS_ELEMENT
+
 NEVER_RELEASE = "virus_detected"
 
 
@@ -61,8 +63,43 @@ def release_html(row: dict[str, Any], *, is_admin: bool) -> str:
         '<form method="post" action="/quarantine/release" class="inline-form" '
         f'onsubmit="return confirm({html.escape(json.dumps(question))})">'
         f'<input type="hidden" name="game_key" value="{html.escape(str(row.get("game_key") or ""))}">'
-        '<button type="submit" data-busy="Releasing…">Release from quarantine</button></form>'
+        f'<button type="submit" data-live-job="Releasing…">Release from quarantine</button>{STATUS_ELEMENT}</form>'
     )
+
+
+def check_release(
+    form: dict[str, list[str]], *, is_admin: bool, fetch_row: Callable[[str], dict[str, Any] | None]
+) -> tuple[dict[str, Any] | None, str]:
+    """(the ledger row to release, "") or (None, why not)."""
+    game_key = (form.get("game_key") or [""])[0].strip()
+    if not is_admin:
+        return None, "Only an admin can release a package from quarantine."
+    row = fetch_row(game_key) if game_key else None
+    if row is None:
+        return None, "No package in the ledger has that game key."
+    if not releasable(row):
+        return None, "This package can't be released: it isn't quarantined, or the archive never stored it."
+    return row, ""
+
+
+def finish_release(
+    row: dict[str, Any], code: int, log: str, *, fetch_is_public: Callable[[int], bool | None]
+) -> tuple[str, str, dict[str, Any] | None]:
+    """The release job's outcome: (notice kind, message, {item_id, media_id, is_public} or None)."""
+    summary = parse_release_result(log) if code == 0 else None
+    if summary is None:
+        tail = " ".join((log or "").split())[-300:]
+        return "fail", f"The release job failed, so the package is still in quarantine. {tail}", None
+    item_id = int(row["omeka_item_id"])
+    is_public = fetch_is_public(item_id)
+    released = {"item_id": item_id, "media_id": int(summary["media"]), "is_public": is_public}
+    return "ok", release_message(is_public), released
+
+
+def audit_release(row: dict[str, Any], audit: Callable[..., None]) -> None:
+    # The job clears the reason and note in the ledger; the log keeps them.
+    audit(game_key=str(row["game_key"]), block_reason=str(row.get("block_reason") or ""),
+          note=str(row.get("error_message") or ""))
 
 
 def handle_release(
@@ -74,23 +111,10 @@ def handle_release(
     audit: Callable[..., None],
     run_release: Callable[[str], tuple[int, str]],
 ) -> tuple[str, str, dict[str, Any] | None]:
-    """(notice kind, message, {item_id, media_id, is_public} of the released package or None)."""
-    game_key = (form.get("game_key") or [""])[0].strip()
-    if not is_admin:
-        return "fail", "Only an admin can release a package from quarantine.", None
-    row = fetch_row(game_key) if game_key else None
+    """Check, audit, run the job and wait: (notice kind, message, released package or None)."""
+    row, error = check_release(form, is_admin=is_admin, fetch_row=fetch_row)
     if row is None:
-        return "fail", "No package in the ledger has that game key.", None
-    if not releasable(row):
-        return "fail", "This package can't be released: it isn't quarantined, or the archive never stored it.", None
-    # The job clears the reason and note in the ledger; the log keeps them.
-    audit(game_key=game_key, block_reason=str(row.get("block_reason") or ""), note=str(row.get("error_message") or ""))
-    code, log = run_release(game_key)
-    summary = parse_release_result(log) if code == 0 else None
-    if summary is None:
-        tail = " ".join((log or "").split())[-300:]
-        return "fail", f"The release job failed, so the package is still in quarantine. {tail}", None
-    item_id = int(row["omeka_item_id"])
-    is_public = fetch_is_public(item_id)
-    released = {"item_id": item_id, "media_id": int(summary["media"]), "is_public": is_public}
-    return "ok", release_message(is_public), released
+        return "fail", error, None
+    audit_release(row, audit)
+    code, log = run_release(str(row["game_key"]))
+    return finish_release(row, code, log, fetch_is_public=fetch_is_public)
