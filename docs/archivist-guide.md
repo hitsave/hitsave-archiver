@@ -275,6 +275,24 @@ with a Package column saying which package each file is in.
 The list of hidden records is refreshed every few minutes, so records published or hidden in the
 Omeka admin show up (or drop out) shortly after.
 
+## See and change every package on a record
+
+A package's ledger page has a **Packages on this record** panel. It lists every package on the
+same catalog record, oldest first: its folder, when it was added, its file count and size, and its
+state, which is one of these:
+
+- **Public**: it shows on the public site, if the record is public too.
+- **Hidden**: it doesn't show, for example a new package held for review.
+- **quarantine**, with the reason: it was taken out of the archive.
+
+Each package has its own buttons:
+
+- **Publish** or **Hide** changes only that package. The record and its other packages stay as they
+  are. This is the same change as **Publish package** in Review → New packages, so you don't need
+  to find the package in the queue.
+- **Quarantine…** opens the quarantine form with that package ticked.
+- **Release from quarantine** (admins only) puts a quarantined package back, hidden.
+
 ## Review new packages
 
 A record can hold more than one package, for example two press kits for the same game. When a new

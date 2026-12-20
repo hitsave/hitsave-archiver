@@ -205,6 +205,7 @@ def render_item_page(
     second_copy: dict[str, Any] | None = None,
     restore_panel: str = "",
     is_admin: bool = False,
+    packages_panel: str = "",
 ) -> bytes:
     game_key = str(row.get("game_key") or "")
     copy_line = (f'<p class="muted">{html.escape(second_copy_line(second_copy))}</p>'
@@ -214,6 +215,7 @@ def render_item_page(
  · updated {html.escape(fmt_ts(row.get("updated_at")))}</p>
 {copy_line}
 {_catalog_panel(row, admin_base=admin_base, site_base=site_base, is_public=is_public, is_admin=is_admin)}
+{packages_panel}
 {_problems_panel(row)}
 {render_damaged_panel(row, is_public=is_public)}
 {restore_panel}
