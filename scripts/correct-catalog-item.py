@@ -279,6 +279,8 @@ def apply_omeka_corrections(
     clear_publisher: bool,
     donors: list[str] | None = None,
     clear_donor: bool = False,
+    alternative_titles: list[str] | None = None,
+    clear_alternative_title: bool = False,
 ) -> dict[str, Any]:
     session, base, creds = _omeka_session()
     item_body = _fetch_item(session, base, creds, item_id)
@@ -287,6 +289,14 @@ def apply_omeka_corrections(
     if title is not None:
         title_pid = register_api.resolve_property_id(session, base, creds, "dcterms:title")
         updates["dcterms:title"] = [register_api.literal_value(title_pid, title)]
+
+    if clear_alternative_title:
+        updates["dcterms:alternative"] = []
+    elif alternative_titles is not None:
+        alternative_pid = register_api.resolve_property_id(session, base, creds, "dcterms:alternative")
+        updates["dcterms:alternative"] = [
+            register_api.literal_value(alternative_pid, name) for name in alternative_titles
+        ]
 
     if description is not None:
         desc_pid = register_api.resolve_property_id(session, base, creds, "dcterms:description")
@@ -360,6 +370,18 @@ def main() -> None:
     )
     parser.add_argument("--title")
     parser.add_argument(
+        "--alternative-title",
+        action="append",
+        metavar="TITLE",
+        help="Other name people search for (dcterms:alternative). Repeat it for several; a comma is part "
+        "of the title. Replaces the alternative titles already on the item",
+    )
+    parser.add_argument(
+        "--clear-alternative-title",
+        action="store_true",
+        help="Clear all dcterms:alternative values on the item",
+    )
+    parser.add_argument(
         "--moby-url",
         help="MobyGames game page URL (public bibo:uri). Also sets dcterms:creator and dcterms:publisher "
         "to the game's developers and publishers on MobyGames, unless --developer / --publisher "
@@ -416,6 +438,7 @@ def main() -> None:
     publishers = _split_names(args.publisher) if args.publisher is not None else None
     donors = _split_names(args.donor) if args.donor is not None else None
     title = (args.title or "").strip() or None
+    alternative_titles = [t.strip() for t in args.alternative_title or [] if t.strip()] or None
     moby_url = (args.moby_url or "").strip() or None
     description: str | None = None
     if args.description is not None:
@@ -426,6 +449,7 @@ def main() -> None:
         args.clear_developer,
         args.clear_publisher,
         args.clear_donor,
+        args.clear_alternative_title,
     )
     correction_inputs = [
         title,
@@ -434,17 +458,21 @@ def main() -> None:
         developers,
         publishers,
         donors,
+        alternative_titles,
     ]
     if not any(v is not None for v in correction_inputs) and not any(clear_flags):
         raise SystemExit(
             "Provide at least one correction field "
-            "(--title, --moby-url, --description, --developer, --publisher, --donor, "
-            "or --clear-moby-url / --clear-developer / --clear-publisher / --clear-donor)"
+            "(--title, --alternative-title, --moby-url, --description, --developer, --publisher, --donor, "
+            "or --clear-moby-url / --clear-developer / --clear-publisher / --clear-donor "
+            "/ --clear-alternative-title)"
         )
     if args.clear_moby_url and moby_url is not None:
         raise SystemExit("Use either --moby-url or --clear-moby-url, not both")
     if args.clear_donor and donors is not None:
         raise SystemExit("Use either --donor or --clear-donor, not both")
+    if args.clear_alternative_title and alternative_titles is not None:
+        raise SystemExit("Use either --alternative-title or --clear-alternative-title, not both")
 
     item_id = parse_omeka_item_id(args.omeka_ref)
     # Only removing a MobyGames match needs the ledger (press-kit text, match reset).
@@ -502,6 +530,8 @@ def main() -> None:
         clear_publisher=clear_publisher,
         donors=donors,
         clear_donor=args.clear_donor,
+        alternative_titles=alternative_titles,
+        clear_alternative_title=args.clear_alternative_title,
     )
 
     print(json.dumps(summary, indent=2))
