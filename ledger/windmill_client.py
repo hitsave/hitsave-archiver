@@ -195,6 +195,13 @@ def move_package_script_path(ops: dict[str, Any]) -> str:
     return (wm.get("move_package_script") or "").strip() or "f/hitsave/move_package_to_item"
 
 
+def release_package_script_path(ops: dict[str, Any]) -> str:
+    wm = ops.get("windmill") or {}
+    if not isinstance(wm, dict):
+        wm = {}
+    return (wm.get("release_package_script") or "").strip() or "f/hitsave/release_quarantined_package"
+
+
 def run_correction_via_windmill(
     ops: dict[str, Any],
     script_args: dict[str, Any],

@@ -374,11 +374,13 @@ press material that isn't press-kit material, or images with meaningless names.
 4. Click **Quarantine…**. The ledger lists what it's about to quarantine, with your reason and note.
    Check that the list is right, then click **Yes, quarantine**.
 
-The ledger status of each package you quarantine changes to `quarantine`, and the package disappears
-from the public site. The record and its other packages stay as they are. If you quarantine the
-whole record or its last package, the record disappears too.
+The ledger status of each package you quarantine changes to `quarantine`, and the package is removed
+from its catalog record, so nobody sees it there, staff included. The record and its other packages
+stay as they are. If you quarantine the whole record or its last package, the record disappears from
+the public site too.
 
-The files on Wasabi stay as they are.
+The package itself stays on Wasabi, and the ledger keeps its row, so a release can put it back.
+A disc with a disc-contents package is the exception: its packages stay on the record, hidden.
 
 ### Release a package from quarantine
 
@@ -388,8 +390,9 @@ Only an admin can release a package. If you aren't one, ask an admin to follow t
    lists them all.
 2. Click **Release from quarantine** and confirm.
 
-The package's status changes back to `complete`, the ledger clears the quarantine reason and
-note, and the record lists the package's storage address again. The package stays hidden from the public site until someone publishes it: a hidden record is
+The release takes up to a minute. The package goes back on its catalog record, its status changes
+back to `complete`, and the ledger clears the quarantine reason and note. The package stays hidden
+from the public site until someone publishes it: a hidden record is
 back in **Review**, and a package on a public record is under **Review → New packages**. To release
 a whole record, release each of its packages.
 

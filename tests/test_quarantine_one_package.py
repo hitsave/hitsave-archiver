@@ -152,6 +152,50 @@ def test_script_takes_several_packages_and_refuses_an_unknown_one() -> None:
         q._fetch_rows(conn, game_keys=["old", "gone"], omeka_item_id=None)
 
 
+def test_quarantine_deletes_package_media_but_hides_a_disc_with_contents() -> None:
+    q = _script("curation-quarantine-omeka")
+    rows = [("old", 700, 701), ("disc", 700, 906), ("never-attached", 700, None)]
+    assert q.media_actions(rows) == ([("old", 701), ("disc", 906)], [])
+    assert q.media_actions(rows, disc_keys=frozenset({"disc"})) == ([("old", 701)], [906])
+
+
+class _Resp:
+    def __init__(self, status: int, body: dict | None = None):
+        self.status_code, self.body = status, body or {}
+
+    def json(self):
+        return self.body
+
+    def raise_for_status(self):
+        assert self.status_code < 400
+
+
+class _Http:
+    def __init__(self, after_delete: int):
+        self.after_delete, self.calls, self.deleted = after_delete, [], False
+
+    def get(self, url, **kw):
+        self.calls.append(("GET", url))
+        return _Resp(self.after_delete if self.deleted else 200, {"o:id": 701})
+
+    def delete(self, url, **kw):
+        self.calls.append(("DELETE", url))
+        self.deleted = True
+        return _Resp(500)  # Omeka can answer 500 after a successful delete
+
+
+def test_delete_media_backs_up_then_checks_it_is_gone(tmp_path) -> None:
+    q = _script("curation-quarantine-omeka")
+    http = _Http(after_delete=404)
+    q.delete_media(http, "https://o/api", {}, 701, api_url=lambda b, p, c: f"{b}/{p}", backup_dir=tmp_path)
+    assert http.calls == [("GET", "https://o/api/media/701"), ("DELETE", "https://o/api/media/701"),
+                          ("GET", "https://o/api/media/701")]
+    assert '"o:id": 701' in (tmp_path / "media-701.json").read_text()
+    with pytest.raises(RuntimeError, match="still exists"):
+        q.delete_media(_Http(after_delete=200), "https://o/api", {}, 701, api_url=lambda b, p, c: f"{b}/{p}",
+                       backup_dir=None)
+
+
 # --- confirm -----------------------------------------------------------------------------------
 
 def _confirm(form, packages) -> str:
@@ -169,7 +213,8 @@ def test_confirm_names_only_the_chosen_package() -> None:
 
 def test_confirm_several_packages() -> None:
     page = _confirm(_form("battletoads-old", "battletoads-scans"), THREE)
-    assert "Quarantine these 2 packages?" in page and "Only these 2 packages disappear" in page
+    assert "Quarantine these 2 packages?" in page
+    assert "Only these 2 packages are removed from the catalog record" in page
     assert 'name="package" value="battletoads-old"' in page and 'name="package" value="battletoads-scans"' in page
     assert "KeyArt.png" not in page
     assert "The record and its other package stay as they are" in page
@@ -177,7 +222,8 @@ def test_confirm_several_packages() -> None:
 
 def test_confirm_every_package_takes_the_whole_record() -> None:
     page = _confirm(_form("battletoads-old", "battletoads-new"), BOTH)
-    assert "Quarantine this record?" in page and "The catalog record and its media disappear" in page
+    assert "Quarantine this record?" in page
+    assert "The catalog record disappears from the public site, and its packages are removed" in page
     assert page.count('type="hidden" name="package"') == 2
     assert "drawing <1>.jpg" in page and "KeyArt.png" in page
 

@@ -13,8 +13,6 @@ from notice import back_link, local_or_empty
 from package_review import ConnectFn, bag_date, bag_folder, bag_size
 
 SCRIPT = Path("/app/scripts/curation-quarantine-omeka.py")
-# Rebuilds a record's staff s3:// list; release runs it.
-STAFF_URIS_SCRIPT = Path("/app/scripts/item_staff_uris.py")
 
 BLOCK_REASONS = (
     ("curation_review", "curation_review (generic staff review)"),
@@ -166,12 +164,13 @@ def _render_confirm(
     if kept:
         one = len(chosen) == 1
         heading = "Quarantine this package?" if one else f"Quarantine these {len(chosen)} packages?"
-        only = "Only this package disappears" if one else f"Only these {len(chosen)} packages disappear"
+        only = "Only this package is removed" if one else f"Only these {len(chosen)} packages are removed"
         rest = "its other package stay" if len(kept) == 1 else f"its other {len(kept)} packages stay"
-        effect = f"{only} from the public site. The record and {rest} as they are."
+        effect = f"{only} from the catalog record. The record and {rest} as they are."
     else:
         heading = "Quarantine this record?"
-        effect = "The catalog record and its media disappear from the public site."
+        effect = ("The catalog record disappears from the public site, and its packages are removed "
+                  "from it.")
     hidden = "".join(
         f'<input type="hidden" name="{name}" value="{html.escape(_field(form, name))}">'
         for name in ("omeka_ref", "block_reason", "note")
@@ -185,8 +184,8 @@ def _render_confirm(
 {listing}
 <p>Reason: <code>{html.escape(reason_label)}</code></p>
 <p>Note: {html.escape(_field(form, "note"))}</p>
-<p>{effect} The archive stops processing what you quarantine. The files on Wasabi stay as they
-are. Only an admin can release something from quarantine.</p>
+<p>{effect} The archive stops processing what you quarantine. The packages stay on Wasabi, and
+a release puts them back on the record. Only an admin can release something from quarantine.</p>
 <form method="post" action="/quarantine">
 {hidden}
 <input type="hidden" name="confirmed" value="yes">
