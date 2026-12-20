@@ -452,6 +452,14 @@ def main() -> None:
     # The item's press-kit text comes from its oldest bag.
     ledger = ledgers[0] if ledgers else None
 
+    from job_steps import Steps
+
+    looks_up_moby = moby_url is not None and not args.clear_moby_url
+    sets_match = bool(ledgers) and (looks_up_moby or (args.clear_moby_url and args.reset_ledger_moby))
+    patches_bags = bool(ledgers) and (title is not None or moby_url is not None or args.clear_moby_url)
+    steps = Steps(2 + looks_up_moby + sets_match + patches_bags)
+
+    steps.step("Reading the catalog record")
     session, base, creds = _omeka_session()
     item_before = _fetch_item(session, base, creds, item_id)
     former_title = (args.former_title or "").strip() or _catalog_title(item_before)
@@ -472,6 +480,7 @@ def main() -> None:
 
     moby_game = None
     if moby_url is not None and not args.clear_moby_url:
+        steps.step("Looking up the MobyGames page")
         moby_game = lookup_moby_game(moby_url)
         if moby_game is not None:
             moby_game = {**moby_game, "moby_url": moby_url, "moby_match_source": "staff_correction"}
@@ -480,6 +489,7 @@ def main() -> None:
             clear_developer=clear_developer, clear_publisher=clear_publisher,
         )
 
+    steps.step("Updating the record in Omeka")
     summary = apply_omeka_corrections(
         item_id=item_id,
         title=title,
@@ -504,6 +514,8 @@ def main() -> None:
     if clear_publisher:
         summary["publishers"] = []
 
+    if sets_match:
+        steps.step("Updating the ledger's MobyGames match")
     for row in ledgers if moby_game is not None else []:
         _set_ledger_moby_match(str(row["game_key"]), moby_game)
         match = {"game_key": row["game_key"], "moby_game_id": moby_game["moby_game_id"],
@@ -523,6 +535,9 @@ def main() -> None:
             )
         )
 
+    if patches_bags:
+        n = len(ledgers)
+        steps.step(f"Updating the catalog copy in {'the package' if n == 1 else f'{n} packages'} on Wasabi")
     summary["wasabi"] = _sync_bags(args, ledgers, item_before, title=title, moby_url=moby_url,
                                    former_title=former_title)
     # Windmill returns a bash script's last stdout line as the job result: keep this one line, last.

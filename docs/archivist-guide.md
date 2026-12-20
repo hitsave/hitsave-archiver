@@ -240,8 +240,9 @@ To fix a title or other details:
    so the copy of the details stored with the package on Wasabi matches the catalog.
 6. Click **Review changes**. The next page lists each change as **Now** and **After**, and anything
    else that will happen. Click **Back to edit** to fix something.
-7. Click **Apply correction**. The button changes to **Running…**; don't click again. The page
-   shows the result when the correction finishes, usually within a minute.
+7. Click **Apply correction**. Under the button, the ledger shows each step as the correction
+   runs, such as **Step 2 of 4: Updating the record in Omeka**, and then the result. It usually
+   takes under a minute. You can leave the page: the correction carries on.
 
 If someone else changes the record in the catalog while you're working on it, nothing is saved:
 the form comes back with their changes filled in and yours kept, so you can check it and review
@@ -351,7 +352,8 @@ Evil* that the archive matched to *Blade 2* by its title.
    public or private.
 4. If the old record would be left with no package, tick the box to confirm that. The record stays,
    empty: correct it or ask an admin to remove it.
-5. Click **Yes, move it**.
+5. Click **Yes, move it**. Under the button, the ledger shows each step of the move and then the
+   result.
 
 The package takes the visibility of the record it moves to. On a public record that already has a
 package, it stays hidden until someone checks it in [Review new packages](#review-new-packages).
@@ -390,7 +392,7 @@ Only an admin can release a package. If you aren't one, ask an admin to follow t
    lists them all.
 2. Click **Release from quarantine** and confirm.
 
-The release takes up to a minute. The package goes back on its catalog record, its status changes
+The release takes up to a minute, and the ledger shows each step under the button. The package goes back on its catalog record, its status changes
 back to `complete`, and the ledger clears the quarantine reason and note. The package stays hidden
 from the public site until someone publishes it: a hidden record is
 back in **Review**, and a package on a public record is under **Review → New packages**. To release

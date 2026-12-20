@@ -872,3 +872,62 @@ details.reject { margin-top: 1rem; }
 details.reject form { margin-top: 0.5rem; }
 .review-packages { margin: 1rem 0; }
 .review-packages p { margin: 0 0 0.25rem; }
+
+/* Live job status next to the button that started it (live_jobs.py). */
+.job-status:empty {
+  display: none;
+}
+
+.job-status {
+  margin-top: 0.75rem;
+}
+
+.job-status-line {
+  margin: 0 0 0.35rem;
+  font-weight: 600;
+}
+
+.job-status[role="alert"] {
+  color: var(--hs-danger);
+}
+
+ol.job-steps {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+ol.job-steps li {
+  color: var(--hs-muted);
+  padding: 0.1rem 0;
+}
+
+ol.job-steps li.done span {
+  color: var(--hs-green);
+}
+
+ol.job-steps li.current {
+  color: var(--hs-content-fg);
+}
+
+ol.job-steps li.current span {
+  display: inline-block;
+  color: var(--hs-teal);
+  animation: job-pulse 1.2s ease-in-out infinite;
+}
+
+ol.job-steps li.failed {
+  color: var(--hs-danger);
+}
+
+@keyframes job-pulse {
+  50% {
+    opacity: 0.3;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  ol.job-steps li.current span {
+    animation: none;
+  }
+}

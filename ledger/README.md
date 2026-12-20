@@ -41,9 +41,15 @@ The production compose stack is in the private `hitsave/docker-inventory` reposi
 The tests are `tests/test_ledger_*.py`. CI runs them with the rest of the suite in the
 ingest-worker image (`.github/workflows/unit-tests.yml`).
 
-## Keep page requests under 30 seconds
+## Keep page requests short
 
-oauth2-proxy stops waiting for a response after 30 seconds and shows a 502 page that says "There was a
-problem connecting to the upstream server". Keep slow work out of page requests and load it in the
-background instead. For example, `HiddenItems` in `review_queue.py` loads the list of hidden Omeka
+oauth2-proxy stops waiting for a response after 5 minutes (`upstream_timeout` in
+`docker-inventory/luigi/ledger/oauth2-proxy.cfg`) and shows a 502 page that says "There was a
+problem connecting to the upstream server". Keep slow work out of page requests:
+
+- A button that runs a Windmill job starts it without waiting and follows it live (`live_jobs.py`).
+  Give the button `data-live-job="<busy label>"`, put `live_jobs.STATUS_ELEMENT` in its form, and
+  answer the POST with `_answer_started(job)`. The job prints `STEP <n>/<total> <text>` lines
+  (`scripts/job_steps.py`) for the status under the button.
+- Load other slow data in the background. For example, `HiddenItems` in `review_queue.py` loads the list of hidden Omeka
 items when the app starts and reloads it every 5 minutes.

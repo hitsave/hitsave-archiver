@@ -13,6 +13,7 @@ from typing import Any, Callable
 from catalog_correct import parse_omeka_item_id
 from catalog_quarantine import _package_text
 from formatting import ark_url, item_href
+from live_jobs import STATUS_ELEMENT
 from package_review import ConnectFn
 
 FetchItem = Callable[[int], "dict | None"]
@@ -181,8 +182,9 @@ needs new ones afterwards, use Correct metadata on it.</p>
 <input type="hidden" name="from_item" value="{source_id}">
 <input type="hidden" name="confirmed" value="yes">
 {empty}
-<div class="actions"><button type="submit" class="btn-danger" data-busy="Moving…">Yes, move it</button>
+<div class="actions"><button type="submit" class="btn-danger" data-live-job="Moving…">Yes, move it</button>
 <a href="{html.escape(item_href(key))}">Cancel</a></div>
+{STATUS_ELEMENT}
 </form></div>"""
 
 

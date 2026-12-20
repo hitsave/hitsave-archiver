@@ -105,6 +105,7 @@ COPY scripts/batch-expand-preservation.py \
     scripts/curation-quarantine-omeka.py \
     scripts/item_staff_uris.py \
     scripts/release_quarantined_package.py \
+    scripts/job_steps.py \
     scripts/set-omeka-visibility.py \
     scripts/patch-press-catalog-omeka-and-bag.py \
     scripts/correct-catalog-item.py \
