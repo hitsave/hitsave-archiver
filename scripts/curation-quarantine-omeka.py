@@ -192,6 +192,21 @@ def main() -> None:
         )
         hidden.append(rid)
 
+    # A record that keeps other packages stays visible, so its staff s3:// list must stop naming the
+    # quarantined ones. A record hidden as a whole keeps its list.
+    rebuilt: list[int] = []
+    if keep_items:
+        from item_staff_uris import refresh_item_staff_uris
+
+        conn = _ledger_connect(register_api, ingest_cfg)
+        try:
+            for item_id in sorted(keep_items):
+                if refresh_item_staff_uris(session, base, creds, item_id, conn=conn, ingest_cfg=ingest_cfg,
+                                           config_root=CONFIG_ROOT, api=register_api.OmekaItemApi):
+                    rebuilt.append(item_id)
+        finally:
+            conn.close()
+
     print(
         json.dumps(
             {
@@ -200,6 +215,7 @@ def main() -> None:
                 "block_reason": args.reason,
                 "error_message": note,
                 "omeka_hidden_ids": hidden,
+                "staff_uris_rebuilt_on_items": rebuilt,
             },
             indent=2,
         )

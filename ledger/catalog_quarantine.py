@@ -13,6 +13,8 @@ from notice import back_link, local_or_empty
 from package_review import ConnectFn, bag_date, bag_folder, bag_size
 
 SCRIPT = Path("/app/scripts/curation-quarantine-omeka.py")
+# Rebuilds a record's staff s3:// list; release runs it.
+STAFF_URIS_SCRIPT = Path("/app/scripts/item_staff_uris.py")
 
 BLOCK_REASONS = (
     ("curation_review", "curation_review (generic staff review)"),

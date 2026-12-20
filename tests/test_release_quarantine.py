@@ -54,13 +54,29 @@ class _Conn:
         return False
 
 
-def _release(row, *, is_admin=True, rowcount=1, is_public=False):
+def _release(row, *, is_admin=True, rowcount=1, is_public=False, refresh_uris=None):
     conn, log = _Conn(rowcount), []
     result = handle_release(
         {"game_key": [KEY]}, is_admin=is_admin, connect=lambda: conn, fetch_row=lambda key: row,
         fetch_is_public=lambda item_id: is_public, audit=lambda **fields: log.append(fields),
+        refresh_uris=refresh_uris,
     )
     return result, conn, log
+
+
+def test_release_rebuilds_the_records_staff_uris() -> None:
+    items = []
+    (kind, msg, _), _, _ = _release(_row(), refresh_uris=lambda item_id: items.append(item_id) or True)
+    assert kind == "ok" and items == [700] and "s3://" not in msg
+    (kind, msg, _), _, _ = _release(_row(), refresh_uris=lambda item_id: False)
+    assert kind == "ok" and "item_staff_uris.py --item 700" in msg
+
+
+def test_refused_release_does_not_touch_the_record() -> None:
+    items = []
+    _release(_row(), is_admin=False, refresh_uris=items.append)
+    _release(_row(), rowcount=0, refresh_uris=items.append)
+    assert items == []
 
 
 def test_releasable_needs_a_stored_and_catalogued_package() -> None:

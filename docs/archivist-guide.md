@@ -388,8 +388,8 @@ Only an admin can release a package. If you aren't one, ask an admin to follow t
    lists them all.
 2. Click **Release from quarantine** and confirm.
 
-The package's status changes back to `complete`, and the ledger clears the quarantine reason and
-note. The package stays hidden from the public site until someone publishes it: a hidden record is
+The package's status changes back to `complete`, the ledger clears the quarantine reason and
+note, and the record lists the package's storage address again. The package stays hidden from the public site until someone publishes it: a hidden record is
 back in **Review**, and a package on a public record is under **Review → New packages**. To release
 a whole record, release each of its packages.
 

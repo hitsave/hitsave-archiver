@@ -80,6 +80,7 @@ def handle_release(
     fetch_row: Callable[[str], dict[str, Any] | None],
     fetch_is_public: Callable[[int], bool | None],
     audit: Callable[..., None],
+    refresh_uris: Callable[[int], bool] | None = None,
 ) -> tuple[str, str, dict[str, Any] | None]:
     """(notice kind, message, {item_id, media_id, is_public} of the released package or None)."""
     game_key = (form.get("game_key") or [""])[0].strip()
@@ -95,4 +96,11 @@ def handle_release(
     item_id = int(row["omeka_item_id"])
     is_public = fetch_is_public(item_id)
     released = {"item_id": item_id, "media_id": int(row["omeka_media_id"]), "is_public": is_public}
-    return "ok", release_message(is_public), released
+    msg = release_message(is_public)
+    # The record's staff s3:// list names complete packages only; put this one back on it.
+    if refresh_uris is not None and not refresh_uris(item_id):
+        msg += (
+            f" The record's staff s3:// list wasn't updated: ask an admin to run"
+            f" item_staff_uris.py --item {item_id}."
+        )
+    return "ok", msg, released
