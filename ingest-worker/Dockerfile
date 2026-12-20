@@ -13,6 +13,7 @@ RUN apk add --no-cache \
       ffmpeg-7 \
       libpq-16 \
       7zip \
+      poppler-utils \
       qpdf \
       tiff \
     && curl -fsSL -o /tmp/siegfried.zip \

@@ -5,6 +5,7 @@ import json
 import random
 import re
 import shutil
+import subprocess
 import sys
 import zlib
 from dataclasses import dataclass
@@ -227,6 +228,35 @@ def _layout_row(canvas: Image.Image, images: list[Image.Image], center_y: int, c
         x += w + TILE_GAP_PX
 
 
+def is_pdf(rec: IndexedPayloadFile) -> bool:
+    return rec.path.suffix.lower() == ".pdf" and rec.size > 0
+
+
+def write_pdf_page1(src: Path, dest: Path, max_edge: int, quality: int, timeout: int = 120) -> bool:
+    """First page of a PDF as a JPEG (pdftoppm, from poppler-utils) for the viewer's Documents cards.
+
+    Returns False, and leaves no file, when pdftoppm is missing or cannot render the page
+    (encrypted, damaged or very slow PDFs): the viewer then shows its PDF icon.
+    """
+    exe = shutil.which("pdftoppm")
+    if exe is None:
+        print("  skip PDF preview: pdftoppm not installed (poppler-utils)", file=sys.stderr)
+        return False
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    cmd = [exe, "-jpeg", "-jpegopt", f"quality={quality}", "-f", "1", "-l", "1", "-singlefile",
+           "-scale-to", str(max_edge), str(src), str(dest.with_suffix(""))]  # pdftoppm adds .jpg
+    try:
+        proc = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout, check=False)
+        err = proc.stderr.strip()[:200]
+    except subprocess.TimeoutExpired:
+        err = f"timed out after {timeout}s"
+    if dest.is_file() and dest.stat().st_size > 0:
+        return True
+    dest.unlink(missing_ok=True)
+    print(f"  skip PDF preview: {src}: {err or 'pdftoppm wrote no image'}", file=sys.stderr)
+    return False
+
+
 def _write_grid_thumb(src: Path, dest: Path, max_edge: int, quality: int) -> bool:
     return _write_derivatives(src, dest, max_edge, quality)[0]
 
@@ -294,8 +324,14 @@ def write_hitsave_previews(
     payload_dir: str = "data",
     metadata_dir: str = "metadata",
     config: dict | None = None,
+    pdf_pages: bool = True,
 ) -> dict | None:
-    """Create metadata/hitsave previews; return manifest dict or None if no gallery images."""
+    """Create metadata/hitsave previews; return manifest dict or None if no gallery images or PDFs.
+
+    With pdf_pages, each PDF gets a first-page grid thumbnail (manifest grid + document_file_keys,
+    never gallery_file_keys), and a package with no images uses the first one as its browse image.
+    Dump bags pass pdf_pages=False: their viewer gallery falls back to every grid key.
+    """
     cfg = config or load_preview_config()
     _apply_pillow_pixel_limit(cfg)
     meta_hitsave = bag_dir / metadata_dir / "hitsave"
@@ -304,7 +340,8 @@ def write_hitsave_previews(
     indexed = index_payload_files(bag_dir, payload_dir)
     browse_max = int(cfg.get("browse_preview_max_bytes_per_image", 10485760))
     gallery = [f for f in indexed if _gallery_eligible(f, cfg)]
-    if not gallery:
+    documents = [f for f in indexed if is_pdf(f)] if pdf_pages else []
+    if not gallery and not documents:
         return None
 
     manifest: dict = {
@@ -336,6 +373,15 @@ def write_hitsave_previews(
             manifest["grid"][gf.key] = rel_inner
         if display_ok:
             manifest["display"][gf.key] = rel_display
+    if pdf_pages:
+        manifest["document_file_keys"] = []
+    for df in documents:
+        rel_inner = f"{metadata_dir}/hitsave/thumbnails/grid/{df.key}.jpg"
+        if write_pdf_page1(df.path, bag_dir / rel_inner, max_edge, quality):
+            manifest["grid"][df.key] = rel_inner
+            manifest["document_file_keys"].append(df.key)
+    if not gallery and not manifest["grid"]:
+        return None  # only PDFs, and none rendered
 
     pick_n = _pick_collage_count(len(gallery), package_id, cfg)
     picked = _seed_pick(gallery, pick_n, package_id, "collage-pick")
@@ -344,6 +390,11 @@ def write_hitsave_previews(
         img = _load_image(gf.path, browse_max)
         if img is not None:
             loaded.append(img)
+    if not loaded:  # no usable images: the first PDF page stands in
+        for key in manifest.get("document_file_keys", [])[:1]:
+            img = _load_image(bag_dir / manifest["grid"][key], browse_max)
+            if img is not None:
+                loaded.append(img)
     min_collage = int(cfg.get("collage_min_images", 4))
     canvases = cfg.get("browse_canvas") or {}
     for type_name, size in (("medium", canvases.get("medium", [640, 480])), ("square", canvases.get("square", [400, 400]))):

@@ -9,7 +9,10 @@ Bags whose manifest has previews not derived from payload (DVD "menu" extracted 
 keep them: the rebuilt payload previews (scans) are merged in after them, and the existing browse
 collages stay as they are (not regenerated or uploaded).
 
-Only gallery-eligible images are downloaded. Every other payload file becomes a sparse
+Works on dump and press_material bags, each in its own bucket. Press bags also get a first-page
+thumbnail for each PDF (Documents cards; a PDF-only bag uses it as its browse image).
+
+Only gallery-eligible images (and, for press bags, PDFs) are downloaded. Every other payload file becomes a sparse
 placeholder of its real size, so the preview keys (f<N>, position in the sorted payload listing)
 match the keys the bag was packaged with and the viewer's index.
 
@@ -39,6 +42,7 @@ from apply_dvd_menu_bag_previews import apply_to_wasabi  # noqa: E402
 from dip_package_previews import (  # noqa: E402
     IndexedPayloadFile,
     _gallery_eligible,
+    is_pdf,
     load_preview_config,
     write_hitsave_previews,
 )
@@ -54,15 +58,19 @@ from yaml_config import load_yaml  # noqa: E402
 from premis_events import PremisEvent, add_event_file, repository_code  # noqa: E402
 
 
-def ledger_rows(game_keys: list[str], ingest_cfg: dict) -> dict[str, tuple[str, int | None]]:
+REFRESH_KINDS = ("dump", "press_material")
+
+
+def ledger_rows(game_keys: list[str], ingest_cfg: dict) -> dict[str, tuple[str, int | None, str]]:
+    """game_key -> (package_storage_prefix, omeka_media_id, ingest_kind) for complete bags."""
     db_cfg = load_yaml(Path(ingest_cfg["database"]["config_file"]))["postgres"]
     with pg_connect(db_cfg) as conn, conn.cursor() as cur:
         cur.execute(
-            "SELECT game_key, package_storage_prefix, omeka_media_id FROM game_ingest "
-            "WHERE game_key = ANY(%s) AND status = 'complete' AND ingest_kind = 'dump'",
-            (game_keys,),
+            "SELECT game_key, package_storage_prefix, omeka_media_id, ingest_kind FROM game_ingest "
+            "WHERE game_key = ANY(%s) AND status = 'complete' AND ingest_kind = ANY(%s)",
+            (game_keys, list(REFRESH_KINDS)),
         )
-        return {key: (prefix, media_id) for key, prefix, media_id in cur.fetchall()}
+        return {key: (prefix, media_id, kind) for key, prefix, media_id, kind in cur.fetchall()}
 
 
 def bump_previews_version(media_id: int, version: str) -> None:
@@ -132,8 +140,11 @@ def merge_foreign_previews(old: dict, new: dict, foreign: list[str]) -> dict:
     return merged
 
 
-def stage_bag(s3, bucket: str, root: str, objects: dict[str, int], work: Path, cfg: dict) -> int:
-    """Scratch bag: real eligible images, sparse placeholders for the rest. Returns bytes fetched."""
+def stage_bag(
+    s3, bucket: str, root: str, objects: dict[str, int], work: Path, cfg: dict, *, pdfs: bool = False,
+) -> int:
+    """Scratch bag: real eligible images (and PDFs, with pdfs), sparse placeholders for the rest.
+    Returns bytes fetched."""
     fetched = 0
     for rel, size in sorted(objects.items()):
         dest = work / rel
@@ -142,7 +153,7 @@ def stage_bag(s3, bucket: str, root: str, objects: dict[str, int], work: Path, c
             key="", relative_path=rel[len("data/"):], path=dest, size=size,
             mime=mimetypes.guess_type(dest.name)[0] or "application/octet-stream",
         )
-        if _gallery_eligible(probe, cfg):
+        if _gallery_eligible(probe, cfg) or (pdfs and is_pdf(probe)):
             s3.download_file(bucket, f"{root}{rel}", str(dest))
             fetched += size
         else:
@@ -162,15 +173,16 @@ def main() -> None:
     wasabi, _ = load_wasabi_settings(ingest_path)
     creds = load_yaml(resolve_config_path(str(wasabi["credentials_file"]), ingest_path.parent.parent))
     s3 = make_s3_client(wasabi, creds)
-    bucket = resolve_wasabi_bucket(wasabi, "dump")
     cfg = load_preview_config()
     rows = ledger_rows(keys, ingest_cfg)
     results = []
     for key in keys:
         if key not in rows:
-            results.append({"game_key": key, "skipped": "no complete dump ledger row"})
+            results.append({"game_key": key, "skipped": "no complete dump or press_material ledger row"})
             continue
-        prefix, media_id = rows[key]
+        prefix, media_id, kind = rows[key]
+        bucket = resolve_wasabi_bucket(wasabi, kind)
+        pdf_pages = kind != "dump"  # see write_hitsave_previews
         root = wasabi_unpacked_prefix(prefix)
         package_id = prefix.rstrip("/").rsplit("/", 1)[-1]
         old_manifest = existing_manifest(s3, bucket, root)
@@ -178,10 +190,10 @@ def main() -> None:
         with tempfile.TemporaryDirectory(prefix="bag-previews-") as tmp:
             work = Path(tmp)
             objects = payload_objects(s3, bucket, root)
-            fetched = stage_bag(s3, bucket, root, objects, work, cfg)
-            manifest = write_hitsave_previews(work, package_id=package_id, config=cfg)
+            fetched = stage_bag(s3, bucket, root, objects, work, cfg, pdfs=pdf_pages)
+            manifest = write_hitsave_previews(work, package_id=package_id, config=cfg, pdf_pages=pdf_pages)
             if not manifest:
-                results.append({"game_key": key, "skipped": "no gallery images"})
+                results.append({"game_key": key, "skipped": "no gallery images or PDF pages"})
                 continue
             hitsave = work / "metadata" / "hitsave"
             if foreign:
@@ -197,6 +209,7 @@ def main() -> None:
                 "gallery": len(manifest["gallery_file_keys"]),
                 "scans": sum(1 for f in manifest["files"].values() if f["scan"]),
                 "display": len(manifest["display"]),
+                "pdf_pages": len(manifest.get("document_file_keys") or []),
                 "downloaded_bytes": fetched,
                 "files": len(files),
                 "kept_previews": foreign,
@@ -206,7 +219,9 @@ def main() -> None:
                     event_type="metadata modification",
                     detail=(
                         f"Rebuilt the preview images in metadata/hitsave/ from the payload scans "
-                        f"({summary['gallery']} gallery, {summary['display']} display)"
+                        f"({summary['gallery']} gallery, {summary['display']} display"
+                        + (f", {summary['pdf_pages']} PDF first pages" if summary["pdf_pages"] else "")
+                        + ")"
                         + (f"; kept previews made from the disc image: {', '.join(foreign)}" if foreign else "")
                         + ". Payload and payload manifest unchanged."
                     ),
@@ -214,7 +229,7 @@ def main() -> None:
                     package_id=package_id,
                     repository_code=repository_code(),
                 ), "previews-refresh")
-                apply_to_wasabi(files, prefix, ingest_config_path=ingest_path, s3=s3)
+                apply_to_wasabi(files, prefix, ingest_config_path=ingest_path, s3=s3, ingest_kind=kind)
                 summary["uploaded"] = True
                 if media_id:
                     version = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")

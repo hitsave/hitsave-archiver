@@ -355,6 +355,7 @@ def build_bagit_package(
         payload_dir=payload_dir,
         metadata_dir=meta_dir,
         config=preview_cfg,
+        pdf_pages=dump_classification is None,  # dump bags: see write_hitsave_previews
     )
     menu_jpg = dvd_menu_still(source, dump_classification)
     if menu_jpg is not None:
