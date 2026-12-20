@@ -238,9 +238,10 @@ To fix a title or other details:
      DS: https://www.mobygames.com/game/…
      ```
 
-     The public page shows each version's name as its link. The developers and publishers become
-     those of all the links together. The first link is the ledger's MobyGames match. Add a link
-     only once per MobyGames page: if MobyGames lists two versions on one page, link it once.
+     The public page shows the version's name, then its full address as the link. The developers
+     and publishers become those of all the links together. The first link is the ledger's MobyGames
+     match. Add a link only once per MobyGames page: if MobyGames lists two versions on one page,
+     link it once.
    - **Description**
    - **Developers** and **Publishers**, separated by commas. To remove them all, empty the box.
    - **Donated by**: who donated the physical item, separated by commas. To remove them all, empty
